@@ -59,20 +59,9 @@ export default function EmailOnboardingScreen() {
 
   const handleSendCode = async () => {
     if (!isValidEmail) return;
-    setLoading(true);
-    try {
-      const res = await sendEmailOTP(email.trim());
-      onboarding.setEmail(email.trim());
-      setEmailDelivered(res?.emailDelivered !== false);
-      setDevOtp(res?.otp || '123456');
-      setStep('verify');
-      setSecondsLeft(RESEND_SECONDS);
-    } catch (e: any) {
-      console.error(e);
-      Alert.alert('Error', e?.message || 'Unable to send email code. Please check your email address.');
-    } finally {
-      setLoading(false);
-    }
+    // Email OTP is not supported by the server yet: save the email and continue.
+    onboarding.setEmail(email.trim());
+    router.push('/onboarding/profile');
   };
 
   const applyDigits = (digits: string) => {
@@ -218,7 +207,7 @@ export default function EmailOnboardingScreen() {
               {/* CTA Button */}
               <Button
                 onPress={handleSendCode}
-                title="Send Verification Code"
+                title="Continue"
                 disabled={!isValidEmail}
                 loading={loading}
                 rightIcon={<ArrowRight size={20} color="#FFFFFF" />}
