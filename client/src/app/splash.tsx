@@ -52,18 +52,17 @@ export default function SplashScreen() {
       try {
         const completed = await isOnboardingCompleted();
         const token = await getAccessToken();
-        if (completed && token && token !== 'mock-otp-token') {
+        if (token && token !== 'mock-otp-token') {
           const profile = (await fetchUserProfile()) || (await getUserCache());
-          if (
-            profile &&
-            profile.name &&
-            !profile.name.startsWith('VibeUser_') &&
-            !profile.name.startsWith('Vibe_')
-          ) {
-            return '/talk-now';
+          if (profile) {
+            const hasRealName =
+              !!profile.name && !profile.name.startsWith('VibeUser_') && !profile.name.startsWith('Vibe_');
+            if (completed && hasRealName) return '/talk-now';
+            // Logged in but onboarding unfinished: resume instead of wiping the session
+            return '/onboarding/profile';
           }
         }
-        // If user has not completed onboarding, clean any dummy/stale tokens
+        // No usable session: clean any dummy/stale tokens
         await clearAuthStorage();
       } catch (err) {
         console.warn('[SplashScreen] Session restore error:', err);
