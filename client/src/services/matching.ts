@@ -1,4 +1,6 @@
 import { API_BASE_URL } from '../config/api';
+import { DEMO_MODE } from '../config/demo';
+import { DEMO_USERS } from '../data/demoData';
 import { getAccessToken } from '../utils/storage';
 import { User } from '../data/mockData';
 
@@ -16,6 +18,9 @@ export interface SwipeResponse {
 }
 
 export const fetchDiscoveryFeed = async (limit = 20): Promise<User[]> => {
+  if (DEMO_MODE) {
+    return DEMO_USERS.slice(0, limit);
+  }
   try {
     const token = await getAccessToken();
     if (token) {
@@ -74,6 +79,10 @@ export const leaveMatchingPool = async (_userId: string): Promise<boolean> => {
 };
 
 export const findVibeMatch = async (_userId: string, topic: string): Promise<User | null> => {
+  if (DEMO_MODE) {
+    const partner = DEMO_USERS.find((u) => u.vibes.some((v) => v.toLowerCase() === (topic || '').toLowerCase())) || DEMO_USERS[0];
+    return { ...partner, vibes: [topic || 'General', ...partner.vibes] };
+  }
   try {
     const token = await getAccessToken();
     if (token) {

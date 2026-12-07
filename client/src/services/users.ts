@@ -1,8 +1,15 @@
 import { API_BASE_URL } from '../config/api';
+import { DEMO_MODE } from '../config/demo';
+import { DEMO_PROFILE } from '../data/demoData';
 import { getAccessToken, getUserCache, saveUserCache } from '../utils/storage';
 import { User, updateActiveUser } from '../data/mockData';
 
 export const fetchUserProfile = async (_userId?: string): Promise<User | null> => {
+  if (DEMO_MODE) {
+    await saveUserCache(DEMO_PROFILE);
+    updateActiveUser(DEMO_PROFILE as any);
+    return DEMO_PROFILE;
+  }
   try {
     const token = await getAccessToken();
     if (token) {
