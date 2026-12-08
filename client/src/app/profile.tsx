@@ -93,7 +93,7 @@ export default function ProfileScreen() {
 
   const handleLogout = async () => {
     await logoutUser();
-    router.replace('/onboarding/phone');
+    router.replace('/onboarding/email');
   };
 
   const handleAddVibe = () => {

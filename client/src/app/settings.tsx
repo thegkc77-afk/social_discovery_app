@@ -84,7 +84,7 @@ export default function SettingsScreen() {
   const handleLogout = () => {
     const doLogout = async () => {
       await logoutUser();
-      router.replace('/onboarding/phone');
+      router.replace('/onboarding/email');
     };
 
     if (Platform.OS === 'web') {

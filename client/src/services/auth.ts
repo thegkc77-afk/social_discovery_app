@@ -90,7 +90,7 @@ export const verifyOTP = async (phone: string, otp: string, sessionInfo?: string
 export const sendEmailOTP = async (email: string) => {
   const cleanEmail = email.trim().toLowerCase();
   try {
-    const res = await fetch(`${API_BASE_URL}/auth/otp/send`, {
+    const res = await fetch(`${API_BASE_URL}/auth/email/send`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email: cleanEmail }),
@@ -115,7 +115,7 @@ export const verifyEmailOTP = async (email: string, otp: string) => {
       headers.Authorization = `Bearer ${existingToken}`;
     }
 
-    const res = await fetch(`${API_BASE_URL}/auth/otp/verify`, {
+    const res = await fetch(`${API_BASE_URL}/auth/email/verify`, {
       method: 'POST',
       headers,
       body: JSON.stringify({ email: cleanEmail, otp: otp.trim() }),
@@ -134,98 +134,6 @@ export const verifyEmailOTP = async (email: string, otp: string) => {
 };
 
 
-
-export const registerUser = async (
-  name: string,
-  email?: string | null,
-  password: string = 'SecurePassword123',
-  dateOfBirth: string = '2000-01-01',
-  phone?: string | null
-) => {
-  const finalName = name || 'Vibe User';
-  const finalEmail = email ? email.trim().toLowerCase() : undefined;
-  const finalPhone = phone ? phone.trim() : undefined;
-  const finalDob = dateOfBirth || '2000-01-01';
-
-  if (DEMO_MODE) {
-    await saveAuthTokens(DEMO_TOKEN, DEMO_TOKEN);
-    await saveUserCache(DEMO_AUTH_USER);
-    return { success: true, token: DEMO_TOKEN, user: DEMO_AUTH_USER };
-  }
-
-  try {
-    const res = await fetch(`${API_BASE_URL}/auth/signup`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        name: finalName,
-        email: finalEmail,
-        phone: finalPhone,
-        password,
-        dateOfBirth: finalDob,
-      }),
-    });
-    const data = await res.json();
-    if (data.success && data.token) {
-      await saveAuthTokens(data.token, data.token);
-      await saveUserCache(data.user);
-      return data;
-    }
-    throw new Error(data.message || 'Registration failed');
-  } catch (error: any) {
-    console.warn('[AuthService] Signup API error:', error?.message || error);
-    throw error;
-  }
-};
-
-export const loginUser = async (
-  email?: string | null,
-  password: string = 'SecurePassword123',
-  phone?: string | null
-): Promise<LoginResult> => {
-  const finalEmail = email ? email.trim().toLowerCase() : undefined;
-  const finalPhone = phone ? phone.trim() : undefined;
-
-  if (DEMO_MODE) {
-    await saveAuthTokens(DEMO_TOKEN, DEMO_TOKEN);
-    await saveUserCache(DEMO_AUTH_USER);
-    return { success: true, token: DEMO_TOKEN, user: DEMO_AUTH_USER } as LoginResult;
-  }
-
-  try {
-    const res = await fetch(`${API_BASE_URL}/auth/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        email: finalEmail,
-        phone: finalPhone,
-        password,
-      }),
-    });
-    const data = await res.json();
-
-    if (data.success && data.twoFactorRequired) {
-      return {
-        success: true,
-        twoFactorRequired: true,
-        tempToken: data.tempToken,
-        phoneMasked: data.phoneMasked,
-        smsDelivered: data.smsDelivered,
-        message: data.message,
-      };
-    }
-
-    if (data.success && data.token) {
-      await saveAuthTokens(data.token, data.token);
-      await saveUserCache(data.user);
-      return data;
-    }
-    throw new Error(data.message || 'Login failed');
-  } catch (error: any) {
-    console.warn('[AuthService] Login API error:', error?.message || error);
-    throw error;
-  }
-};
 
 export const verifyTwoFactor = async (tempToken: string, otp: string): Promise<LoginResult> => {
   try {

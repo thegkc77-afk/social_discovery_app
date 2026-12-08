@@ -20,9 +20,19 @@ for (const p of candidatePaths) {
   }
 }
 
+function resolveJwtSecret(): string {
+  const secret = process.env.JWT_SECRET || '';
+  if (secret && secret !== 'replace_with_secure_jwt_secret') return secret;
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('JWT_SECRET must be set to a long random value in production');
+  }
+  // Local development only: random per process, so tokens never survive a restart.
+  return 'dev-' + Math.random().toString(36).slice(2) + Date.now().toString(36);
+}
+
 export const ENV = {
   PORT: parseInt(process.env.PORT || '5000', 10),
-  JWT_SECRET: process.env.JWT_SECRET || 'vibematch_super_secure_jwt_secret_key_2026',
+  JWT_SECRET: resolveJwtSecret(),
   CLIENT_ORIGIN: process.env.CLIENT_ORIGIN || '*',
   SUPABASE_URL: process.env.SUPABASE_URL || '',
   SUPABASE_ANON_KEY: process.env.SUPABASE_ANON_KEY || '',

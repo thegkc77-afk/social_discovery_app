@@ -208,7 +208,7 @@ class DatabaseStore {
           display_name: user.name,
           phone: user.phone || null,
           email: user.email || null,
-          date_of_birth: user.dateOfBirth || '2000-01-01',
+          date_of_birth: user.dateOfBirth || null,
           gender: user.gender || '',
           bio: user.bio || '',
           occupation: user.occupation || '',

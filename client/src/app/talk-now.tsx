@@ -46,7 +46,7 @@ export default function TalkNowScreen() {
       try {
         const auth = await ensureAuthenticated();
         if (!auth) {
-          router.replace('/onboarding/phone');
+          router.replace('/onboarding/email');
           return;
         }
         const socket = await connectSocket();

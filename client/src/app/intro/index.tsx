@@ -62,8 +62,8 @@ export default function IntroScreen() {
     setActiveIndex(index);
   };
 
-  const handleSkip = () => router.replace('/onboarding/phone');
-  const handleGetStarted = () => router.push('/onboarding/phone');
+  const handleSkip = () => router.replace('/onboarding/email');
+  const handleGetStarted = () => router.push('/onboarding/email');
   const handleContinue = () => {
     if (activeIndex > 0 && activeIndex < slides.length - 1) {
       goToIndex(activeIndex + 1);

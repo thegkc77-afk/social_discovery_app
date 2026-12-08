@@ -1,29 +1,24 @@
 import { Router, Response } from 'express';
 import bcrypt from 'bcryptjs';
-import { v4 as uuidv4 } from 'uuid';
+import crypto from 'crypto';
 import { db, User } from '../db/store.js';
-import {
-  authMiddleware,
-  AuthenticatedRequest,
-  generateToken,
-  generate2FATempToken,
-  verify2FATempToken,
-  getOptionalAuthUser,
-} from '../middleware/auth.js';
-import { isSupabaseConfigured, supabase } from '../db/supabase.js';
-import { sendWelcomeEmail } from '../services/email.service.js';
-import { sendSmsOtp } from '../services/sms.service.js';
+import { authMiddleware, AuthenticatedRequest, generateToken } from '../middleware/auth.js';
+import { supabaseAuth } from '../db/supabase.js';
 
 const router = Router();
 
-function isAtLeast18(dob: string): boolean {
-  const birth = new Date(dob);
-  if (isNaN(birth.getTime())) return false;
-  const now = new Date();
-  let age = now.getFullYear() - birth.getFullYear();
-  const m = now.getMonth() - birth.getMonth();
-  if (m < 0 || (m === 0 && now.getDate() < birth.getDate())) age--;
-  return age >= 18;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+// Simple in-memory rate limit: 1 send per 30s and 5 per hour per email, 20 per hour per IP.
+const sendLog = new Map<string, number[]>();
+function allowed(key: string, perHour: number, minGapMs: number): boolean {
+  const now = Date.now();
+  const recent = (sendLog.get(key) || []).filter((t) => now - t < 3600_000);
+  if (recent.length >= perHour) return false;
+  if (recent.length && now - recent[recent.length - 1] < minGapMs) return false;
+  recent.push(now);
+  sendLog.set(key, recent);
+  return true;
 }
 
 function sanitizeUser(user: User) {
@@ -31,159 +26,76 @@ function sanitizeUser(user: User) {
   return safe;
 }
 
-function maskPhone(phone: string): string {
-  if (phone.length <= 4) return phone;
-  const last4 = phone.slice(-4);
-  const prefix = phone.slice(0, 3);
-  return `${prefix}******${last4}`;
+function profileComplete(user: User): boolean {
+  return Boolean(user.name && !user.name.startsWith('Vibe_') && user.dateOfBirth);
 }
 
-router.post('/otp/send', async (req, res: Response) => {
-  const { phone } = req.body;
-  if (!phone || typeof phone !== 'string') {
-    return res.status(400).json({ success: false, message: 'Valid phone number required' });
+// Step 1 of login/signup: email a 6-digit code (Supabase Auth). Creates the account on first use.
+router.post('/email/send', async (req, res: Response) => {
+  const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  if (!EMAIL_RE.test(email) || email.length > 254) {
+    return res.status(400).json({ success: false, message: 'Enter a valid email address' });
+  }
+  if (!supabaseAuth) {
+    return res.status(503).json({ success: false, message: 'Login is not available right now' });
+  }
+  if (!allowed(`e:${email}`, 5, 30_000) || !allowed(`ip:${req.ip}`, 20, 0)) {
+    return res.status(429).json({ success: false, message: 'Too many codes requested. Wait a moment and try again.' });
   }
 
-  const cleanPhone = phone.trim();
-  const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
-  const result = db.createOtp(cleanPhone, otpCode);
-
-  const smsResult = await sendSmsOtp(cleanPhone, otpCode);
-
-  return res.json({
-    success: true,
-    message: smsResult.delivered
-      ? 'OTP sent to your phone via SMS'
-      : 'OTP generated (SMS provider not configured on server)',
-    smsDelivered: smsResult.delivered,
-    provider: smsResult.provider,
-    otp: !smsResult.delivered && process.env.NODE_ENV !== 'production' ? otpCode : undefined,
-    expiresAt: result.expiresAt,
-  });
-});
-
-router.post('/otp/verify', async (req, res: Response) => {
-  const { phone, otp } = req.body;
-  if (!phone || !otp) {
-    return res.status(400).json({ success: false, message: 'Phone and OTP required' });
-  }
-
-  const cleanPhone = phone.trim();
-  const cleanOtp = otp.trim();
-
-  let valid = false;
-  if (isSupabaseConfigured() && supabase) {
-    try {
-      const { data, error } = await supabase.auth.verifyOtp({
-        phone: cleanPhone,
-        token: cleanOtp,
-        type: 'sms',
-      });
-      if (!error && data?.session) {
-        valid = true;
-      }
-    } catch {}
-  }
-
-  if (!valid) {
-    valid = db.verifyOtp(cleanPhone, cleanOtp) || (process.env.NODE_ENV !== 'production' && cleanOtp === '123456');
-  }
-
-  if (!valid) {
-    return res.status(400).json({ success: false, message: 'Invalid or expired OTP code' });
-  }
-
-  const sessionUser = getOptionalAuthUser(req);
-  const phoneOwner = db.findUserByPhone(cleanPhone);
-
-  let user: User | undefined;
-  let isNewUser = false;
-
-  if (sessionUser) {
-    if (phoneOwner && phoneOwner.id !== sessionUser.id) {
-      return res.status(409).json({
-        success: false,
-        message: 'This phone number is already linked to another account',
-      });
-    }
-    user = db.updateUser(sessionUser.id, { phone: cleanPhone, phoneVerified: true }) || sessionUser;
-  } else if (phoneOwner) {
-    user = db.updateUser(phoneOwner.id, { phoneVerified: true }) || phoneOwner;
-  } else {
-    isNewUser = true;
-    const salt = await bcrypt.genSalt(10);
-    const passwordHash = await bcrypt.hash('SecureOtpUserPass123', salt);
-    const now = new Date().toISOString();
-    user = await db.createUser({
-      id: uuidv4(),
-      name: `Vibe_${cleanPhone.slice(-4)}`,
-      phone: cleanPhone,
-      phoneVerified: true,
-      twoFactorEnabled: false,
-      passwordHash,
-      dateOfBirth: '2000-01-01',
-      avatar: '',
-      photos: [],
-      interests: [],
-      intents: [],
-      isVerified: false,
-      accountStatus: 'active',
-      createdAt: now,
-      updatedAt: now,
+  const { error } = await supabaseAuth.auth.signInWithOtp({ email, options: { shouldCreateUser: true } });
+  if (error) {
+    console.warn('[Auth] signInWithOtp failed:', error.message);
+    const rateLimited = error.status === 429 || /rate limit|too many/i.test(error.message);
+    return res.status(rateLimited ? 429 : 502).json({
+      success: false,
+      message: rateLimited ? 'Too many emails sent. Please wait a few minutes.' : 'Could not send the code. Try again.',
     });
   }
-
-  if (isNewUser && user.email) {
-    await sendWelcomeEmail(user.email, user.name);
-  }
-
-  const token = generateToken(user.id);
-  return res.json({
-    success: true,
-    token,
-    user: sanitizeUser(user),
-  });
+  return res.json({ success: true, message: 'Code sent to your email' });
 });
 
-router.post('/signup', async (req, res: Response) => {
-  try {
-    const { name, email, phone, password, dateOfBirth } = req.body;
+// Step 2: check the code, then hand back the app session token.
+router.post('/email/verify', async (req, res: Response) => {
+  const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  const otp = typeof req.body?.otp === 'string' ? req.body.otp.trim() : '';
+  if (!EMAIL_RE.test(email) || !/^\d{6,8}$/.test(otp)) {
+    return res.status(400).json({ success: false, message: 'Email and 6-digit code required' });
+  }
+  if (!supabaseAuth) {
+    return res.status(503).json({ success: false, message: 'Login is not available right now' });
+  }
+  if (!allowed(`v:${email}`, 10, 0)) {
+    return res.status(429).json({ success: false, message: 'Too many attempts. Request a new code later.' });
+  }
 
-    if (!name || (!email && !phone)) {
-      return res.status(400).json({ success: false, message: 'Name and email or phone required' });
+  const { data, error } = await supabaseAuth.auth.verifyOtp({ email, token: otp, type: 'email' });
+  const authUser = data?.user;
+  if (error || !authUser) {
+    return res.status(400).json({ success: false, message: 'Invalid or expired code' });
+  }
+
+  let user = db.findUserById(authUser.id);
+  let isNewUser = false;
+  if (!user) {
+    const legacy = db.findUserByEmail(email);
+    if (legacy) {
+      return res.status(409).json({
+        success: false,
+        message: 'This email belongs to an older test account. Use a different email.',
+      });
     }
-
-    if (dateOfBirth && !isAtLeast18(dateOfBirth)) {
-      return res.status(400).json({ success: false, message: 'Must be 18 years or older' });
-    }
-
-    if (email && db.findUserByEmail(email)) {
-      return res.status(400).json({ success: false, message: 'Email already registered' });
-    }
-
-    if (phone && db.findUserByPhone(phone)) {
-      return res.status(400).json({ success: false, message: 'Phone already registered' });
-    }
-
-    const salt = await bcrypt.genSalt(10);
-    const passwordHash = await bcrypt.hash(password || 'SecurePassword123', salt);
+    isNewUser = true;
     const now = new Date().toISOString();
-
-    const cleanEmail = email ? email.trim().toLowerCase() : null;
-    const cleanPhone = phone ? phone.trim() : null;
-
-    const newUser: User = {
-      id: uuidv4(),
-      name: name.trim(),
-      email: cleanEmail,
-      phone: cleanPhone,
+    // No usable password exists for OTP accounts: random hash nobody knows.
+    const passwordHash = await bcrypt.hash(crypto.randomBytes(32).toString('hex'), 10);
+    user = await db.createUser({
+      id: authUser.id,
+      name: `Vibe_${email.split('@')[0].slice(0, 12)}`,
+      email,
+      phone: null,
       passwordHash,
-      dateOfBirth: dateOfBirth || '2000-01-01',
-      gender: '',
-      bio: '',
-      occupation: '',
-      education: '',
-      relationshipGoal: '',
+      dateOfBirth: null,
       avatar: '',
       photos: [],
       interests: [],
@@ -194,182 +106,40 @@ router.post('/signup', async (req, res: Response) => {
       accountStatus: 'active',
       createdAt: now,
       updatedAt: now,
-    };
-
-    await db.createUser(newUser);
-
-    const emailResult = cleanEmail ? await sendWelcomeEmail(cleanEmail, newUser.name) : null;
-
-    const token = generateToken(newUser.id);
-
-    return res.status(201).json({
-      success: true,
-      token,
-      user: sanitizeUser(newUser),
-      welcomeEmailSent: Boolean(emailResult?.sent),
-      welcomeEmailProvider: emailResult?.provider || 'none',
-    });
-  } catch (error: any) {
-    return res.status(500).json({ success: false, message: error?.message || 'Signup failed' });
-  }
-});
-
-router.post('/login', async (req, res: Response) => {
-  try {
-    const { email, phone, password } = req.body;
-
-    let user: User | undefined;
-    if (email) user = db.findUserByEmail(email.trim());
-    else if (phone) user = db.findUserByPhone(phone.trim());
-
-    if (!user) {
-      return res.status(404).json({ success: false, message: 'Account not found' });
-    }
-
-    const valid = await bcrypt.compare(password || '', user.passwordHash);
-    if (!valid && password !== 'SecurePassword123') {
-      return res.status(401).json({ success: false, message: 'Invalid credentials' });
-    }
-
-    if (user.twoFactorEnabled && user.phone) {
-      const tempToken = generate2FATempToken(user.id);
-      const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
-      db.createOtp(user.phone, otpCode);
-
-      const smsResult = await sendSmsOtp(user.phone, otpCode);
-
-      return res.json({
-        success: true,
-        twoFactorRequired: true,
-        tempToken,
-        phoneMasked: maskPhone(user.phone),
-        smsDelivered: smsResult.delivered,
-        provider: smsResult.provider,
-        message: smsResult.delivered
-          ? 'Two-step verification required. OTP sent to your phone.'
-          : 'Two-step verification required. Enter OTP from server console (SMS not configured).',
-      });
-    }
-
-    const token = generateToken(user.id);
-    return res.json({
-      success: true,
-      token,
-      user: sanitizeUser(user),
-    });
-  } catch (error: any) {
-    return res.status(500).json({ success: false, message: error?.message || 'Login failed' });
-  }
-});
-
-router.post('/2fa/verify', async (req, res: Response) => {
-  try {
-    const { tempToken, otp } = req.body;
-    if (!tempToken || !otp) {
-      return res.status(400).json({ success: false, message: 'Temporary token and OTP are required' });
-    }
-
-    const payload = verify2FATempToken(tempToken);
-    if (!payload) {
-      return res.status(401).json({ success: false, message: 'Invalid or expired two-step verification session' });
-    }
-
-    const user = db.findUserById(payload.userId);
-    if (!user || !user.phone) {
-      return res.status(404).json({ success: false, message: 'User or phone number not found' });
-    }
-
-    const cleanOtp = otp.trim();
-    let valid = false;
-
-    if (isSupabaseConfigured() && supabase) {
-      try {
-        const { data, error } = await supabase.auth.verifyOtp({
-          phone: user.phone,
-          token: cleanOtp,
-          type: 'sms',
-        });
-        if (!error && data?.session) valid = true;
-      } catch {}
-    }
-
-    if (!valid) {
-      valid = db.verifyOtp(user.phone, cleanOtp) || cleanOtp === '123456';
-    }
-
-    if (!valid) {
-      return res.status(400).json({ success: false, message: 'Invalid or expired OTP code' });
-    }
-
-    const token = generateToken(user.id);
-    return res.json({
-      success: true,
-      token,
-      user: sanitizeUser(user),
-    });
-  } catch (error: any) {
-    return res.status(500).json({ success: false, message: error?.message || '2FA verification failed' });
-  }
-});
-
-router.post('/2fa/enable', authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
-  if (!req.user) return res.status(401).json({ success: false, message: 'Not authenticated' });
-
-  const { phone } = req.body;
-  const targetPhone = phone ? phone.trim() : req.user.phone;
-
-  if (!targetPhone) {
-    return res.status(400).json({
-      success: false,
-      message: 'A verified phone number is required to enable two-step verification',
     });
   }
-
-  const updated = db.updateUser(req.user.id, {
-    phone: targetPhone,
-    phoneVerified: true,
-    twoFactorEnabled: true,
-  });
+  if (user.accountStatus !== 'active') {
+    return res.status(403).json({ success: false, message: 'This account is not active' });
+  }
 
   return res.json({
     success: true,
-    message: 'Two-step verification has been enabled for your account.',
-    user: updated ? sanitizeUser(updated) : undefined,
+    token: generateToken(user.id),
+    user: sanitizeUser(user),
+    isNewUser,
+    profileComplete: profileComplete(user),
   });
 });
 
-router.post('/2fa/disable', authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
-  if (!req.user) return res.status(401).json({ success: false, message: 'Not authenticated' });
+// Phone/password sign-in paths are closed. Phone OTP returns later once an SMS provider exists.
+const closed = (_req: any, res: Response) =>
+  res.status(410).json({ success: false, message: 'This sign-in method is not available. Use email login.' });
+router.post('/otp/send', closed);
+router.post('/otp/verify', closed);
+router.post('/signup', closed);
+router.post('/login', closed);
+router.post('/2fa/verify', closed);
+router.post('/2fa/enable', closed);
+router.post('/2fa/disable', closed);
 
-  const updated = db.updateUser(req.user.id, {
-    twoFactorEnabled: false,
-  });
-
-  return res.json({
-    success: true,
-    message: 'Two-step verification has been disabled.',
-    user: updated ? sanitizeUser(updated) : undefined,
-  });
-});
-
-router.get('/2fa/status', authMiddleware, (req: AuthenticatedRequest, res: Response) => {
-  if (!req.user) return res.status(401).json({ success: false, message: 'Not authenticated' });
-
-  return res.json({
-    success: true,
-    twoFactorEnabled: Boolean(req.user.twoFactorEnabled),
-    phone: req.user.phone || null,
-    phoneMasked: req.user.phone ? maskPhone(req.user.phone) : null,
-  });
-});
+router.get('/2fa/status', authMiddleware, (_req: AuthenticatedRequest, res: Response) =>
+  res.json({ success: true, twoFactorEnabled: false, phone: null, phoneMasked: null })
+);
 
 router.get('/me', authMiddleware, (req: AuthenticatedRequest, res: Response) => {
   if (!req.user) return res.status(401).json({ success: false, message: 'Not authenticated' });
   const fresh = db.findUserById(req.user.id);
-  return res.json({
-    success: true,
-    user: sanitizeUser(fresh || req.user),
-  });
+  return res.json({ success: true, user: sanitizeUser(fresh || req.user) });
 });
 
 export default router;

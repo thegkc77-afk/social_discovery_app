@@ -7,6 +7,7 @@ import { Mail, Shield, ArrowRight, CheckCircle2 } from 'lucide-react-native';
 import Button from '../../components/ui/Button';
 import OnboardingHeader from '../../components/onboarding/OnboardingHeader';
 import { sendEmailOTP, verifyEmailOTP } from '../../services/auth';
+import { setOnboardingCompleted } from '../../utils/storage';
 import { useOnboarding } from '../../context/OnboardingContext';
 
 const RESEND_SECONDS = 30;
@@ -20,8 +21,6 @@ export default function EmailOnboardingScreen() {
   const [otp, setOtp] = useState(['', '', '', '', '', '']);
   const [loading, setLoading] = useState(false);
   const [resending, setResending] = useState(false);
-  const [devOtp, setDevOtp] = useState<string>('');
-  const [emailDelivered, setEmailDelivered] = useState(true);
   const [secondsLeft, setSecondsLeft] = useState(RESEND_SECONDS);
   const [isFocused, setIsFocused] = useState(false);
   const [focusedIndex, setFocusedIndex] = useState<number | null>(0);
@@ -49,9 +48,18 @@ export default function EmailOnboardingScreen() {
 
   const handleSendCode = async () => {
     if (!isValidEmail) return;
-    // Email OTP is not supported by the server yet: save the email and continue.
-    onboarding.setEmail(email.trim());
-    router.push('/onboarding/profile');
+    setLoading(true);
+    try {
+      await sendEmailOTP(email.trim());
+      onboarding.setEmail(email.trim());
+      setOtp(['', '', '', '', '', '']);
+      setSecondsLeft(RESEND_SECONDS);
+      setStep('verify');
+    } catch (e: any) {
+      Alert.alert('Could not send code', e?.message || 'Please try again.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   const applyDigits = (digits: string) => {
@@ -99,7 +107,12 @@ export default function EmailOnboardingScreen() {
       const res = await verifyEmailOTP(email.trim(), enteredOtp);
       if (res && res.token) {
         onboarding.setEmail(email.trim());
-        router.push('/onboarding/profile');
+        if (res.profileComplete) {
+          await setOnboardingCompleted(true);
+          router.replace('/talk-now');
+        } else {
+          router.push('/onboarding/profile');
+        }
       } else {
         Alert.alert('Verification Failed', 'Invalid verification code. Please try again.');
       }
@@ -117,20 +130,12 @@ export default function EmailOnboardingScreen() {
     try {
       const res = await sendEmailOTP(email.trim());
       setSecondsLeft(RESEND_SECONDS);
-      if (res?.otp) setDevOtp(res.otp);
       Alert.alert('Code Sent', 'A new verification code has been sent to your email.');
     } catch (e: any) {
       Alert.alert('Error', e?.message || 'Could not resend code.');
     } finally {
       setResending(false);
     }
-  };
-
-  const handleSkip = () => {
-    if (isValidEmail) {
-      onboarding.setEmail(email.trim());
-    }
-    router.push('/onboarding/profile');
   };
 
   return (
@@ -203,11 +208,6 @@ export default function EmailOnboardingScreen() {
                 rightIcon={<ArrowRight size={20} color="#FFFFFF" />}
                 style={[styles.submitBtn, isValidEmail ? styles.activeSubmitBtn : undefined]}
               />
-
-              {/* Skip option */}
-              <TouchableOpacity style={styles.skipBtn} onPress={handleSkip} activeOpacity={0.7}>
-                <Text style={styles.skipBtnText}>I&apos;ll do this later (Skip)</Text>
-              </TouchableOpacity>
             </>
           ) : (
             <>
@@ -222,25 +222,6 @@ export default function EmailOnboardingScreen() {
                   <Text style={styles.editPhoneText}>Edit email address</Text>
                 </TouchableOpacity>
               </View>
-
-              {/* Dev Mode Banner */}
-              {!emailDelivered && (
-                <View style={styles.devHintBox}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.devHintTitle}>Development Mode</Text>
-                    <Text style={styles.devHintText}>
-                      Code: <Text style={styles.devHintCode}>{devOtp || '123456'}</Text>
-                    </Text>
-                  </View>
-                  <TouchableOpacity
-                    style={styles.autoFillBtn}
-                    onPress={() => applyDigits(devOtp || '123456')}
-                    activeOpacity={0.7}
-                  >
-                    <Text style={styles.autoFillBtnText}>Auto-fill</Text>
-                  </TouchableOpacity>
-                </View>
-              )}
 
               {/* 6 OTP Boxes */}
               <View style={styles.otpGrid}>
@@ -290,11 +271,6 @@ export default function EmailOnboardingScreen() {
                 rightIcon={<ArrowRight size={20} color="#FFFFFF" />}
                 style={[styles.submitBtn, isOtpComplete ? styles.activeSubmitBtn : undefined]}
               />
-
-              {/* Skip option */}
-              <TouchableOpacity style={styles.skipBtn} onPress={handleSkip} activeOpacity={0.7}>
-                <Text style={styles.skipBtnText}>I&apos;ll verify later (Skip)</Text>
-              </TouchableOpacity>
             </>
           )}
         </ScrollView>
