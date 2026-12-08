@@ -10,7 +10,7 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'profiles_id_auth_users_fkey') THEN
     ALTER TABLE public.profiles
       ADD CONSTRAINT profiles_id_auth_users_fkey
-      FOREIGN KEY (id) REFERENCES auth.users(id) ON DELETE CASCADE;
+      FOREIGN KEY (id) REFERENCES auth.users(id) ON DELETE CASCADE NOT VALID;  -- NOT VALID: old pre-auth test rows are left alone, every new row is enforced
   END IF;
 END $$;
 
