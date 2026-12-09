@@ -21,9 +21,11 @@ import { fetchDiscoveryFeed } from '../../services/matching';
 import VerifiedBadge from '../../components/ui/VerifiedBadge';
 
 import { getUserCache } from '../../utils/storage';
+import { safeBack, useSafeHardwareBack } from '../../utils/navigation';
 
 export default function ChatRoomScreen() {
   const router = useRouter();
+  useSafeHardwareBack(router, '/chats');
   const insets = useSafeAreaInsets();
   const { id, topic, matchId } = useLocalSearchParams();
   const activeTopic = (topic as string) || 'Gaming';
@@ -420,7 +422,7 @@ export default function ChatRoomScreen() {
     <SafeAreaView style={styles.container} edges={['top']}>
       {/* Header */}
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
+        <TouchableOpacity onPress={() => safeBack(router, '/chats')} style={styles.backBtn}>
           <ArrowLeft size={22} color={Colors.darkPink} />
         </TouchableOpacity>
         

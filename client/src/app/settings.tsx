@@ -4,6 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Text } from '../components/ui/AppText';
 import { useRouter } from 'expo-router';
 import { getTwoFactorStatus, enableTwoFactor, disableTwoFactor, logoutUser } from '../services/auth';
+import { safeBack, useSafeHardwareBack } from '../utils/navigation';
 import {
   ArrowLeft,
   ChevronRight,
@@ -33,6 +34,7 @@ import {
 
 export default function SettingsScreen() {
   const router = useRouter();
+  useSafeHardwareBack(router, '/profile');
 
   // Notification Toggles State
   const [newMatchesNotif, setNewMatchesNotif] = useState(true);
@@ -110,7 +112,7 @@ export default function SettingsScreen() {
       {/* Clean Top Header */}
       <View style={styles.header}>
         <TouchableOpacity
-          onPress={() => router.back()}
+          onPress={() => safeBack(router, '/profile')}
           style={styles.backBtn}
           activeOpacity={0.7}
           hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}

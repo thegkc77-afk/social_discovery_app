@@ -7,6 +7,7 @@ import { ArrowLeft, Search, MapPin, X, Check } from 'lucide-react-native';
 import { Colors } from '../../constants/theme';
 import { useOnboarding } from '../../context/OnboardingContext';
 import { saveUserLocation } from '../../services/users';
+import { safeBack } from '../../utils/navigation';
 
 const POPULAR_CITIES = [
   { id: '1', name: 'Patna', state: 'Bihar, India', latitude: 25.5941, longitude: 85.1376 },
@@ -53,7 +54,7 @@ export default function ManualLocationScreen() {
         {/* Top Header */}
         <View style={styles.header}>
           <TouchableOpacity
-            onPress={() => router.back()}
+            onPress={() => safeBack(router, '/onboarding/location')}
             style={styles.backBtn}
             hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
           >

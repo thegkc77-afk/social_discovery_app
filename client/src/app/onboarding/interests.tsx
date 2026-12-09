@@ -3,6 +3,7 @@ import { View, StyleSheet, ScrollView, TouchableOpacity, Pressable, Platform, St
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Text } from '../../components/ui/AppText';
 import { useRouter } from 'expo-router';
+import { safeBack } from '../../utils/navigation';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
   ArrowLeft,
@@ -178,7 +179,7 @@ export default function InterestsScreen() {
       {/* Top Header Row with Back Button and Skip */}
       <View style={styles.topNavigation}>
         <TouchableOpacity
-          onPress={() => router.back()}
+          onPress={() => safeBack(router, '/onboarding/photos')}
           style={styles.backButton}
           activeOpacity={0.8}
           hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}

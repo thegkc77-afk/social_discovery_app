@@ -172,5 +172,8 @@ try {
 try {
   sqlite.exec('ALTER TABLE users ADD COLUMN phone_verified INTEGER DEFAULT 0;');
 } catch {}
+try {
+  sqlite.exec('ALTER TABLE otps ADD COLUMN attempts INTEGER DEFAULT 0;');
+} catch {}
 
 

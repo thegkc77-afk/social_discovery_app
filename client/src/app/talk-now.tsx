@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { View, StyleSheet, Pressable, ScrollView, Animated, TouchableOpacity, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Text } from '../components/ui/AppText';
@@ -16,6 +16,11 @@ export default function TalkNowScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ initialTopic?: string }>();
   const [selectedTopic, setSelectedTopic] = useState(params.initialTopic || 'Gaming');
+  const selectedTopicRef = useRef(selectedTopic);
+
+  useEffect(() => {
+    selectedTopicRef.current = selectedTopic;
+  }, [selectedTopic]);
   const [loading, setLoading] = useState(false);
   const [isSearching, setIsSearching] = useState(false);
 
@@ -46,7 +51,9 @@ export default function TalkNowScreen() {
       try {
         const auth = await ensureAuthenticated();
         if (!auth) {
-          router.replace('/onboarding/email');
+          if (isSubscribed) {
+            router.replace('/onboarding/email');
+          }
           return;
         }
         const socket = await connectSocket();
@@ -62,7 +69,7 @@ export default function TalkNowScreen() {
               params: {
                 matchId: matchData.matchId,
                 userId: matchData.userId,
-                topic: matchData.topic || selectedTopic
+                topic: matchData.topic || selectedTopicRef.current
               },
             });
           });
@@ -77,7 +84,7 @@ export default function TalkNowScreen() {
     return () => {
       isSubscribed = false;
     };
-  }, [router, selectedTopic]);
+  }, [router]);
 
   useEffect(() => {
     // Wave 1 animation

@@ -6,11 +6,12 @@ import { useRouter } from 'expo-router';
 import { Mail, Shield, ArrowRight, CheckCircle2 } from 'lucide-react-native';
 import Button from '../../components/ui/Button';
 import OnboardingHeader from '../../components/onboarding/OnboardingHeader';
-import { sendEmailOTP, verifyEmailOTP } from '../../services/auth';
+import { sendEmailOTP, verifyEmailOTP, AuthApiError } from '../../services/auth';
 import { setOnboardingCompleted } from '../../utils/storage';
 import { useOnboarding } from '../../context/OnboardingContext';
+import { safeBack } from '../../utils/navigation';
 
-const RESEND_SECONDS = 30;
+const RESEND_SECONDS = 60;
 
 export default function EmailOnboardingScreen() {
   const router = useRouter();
@@ -26,6 +27,35 @@ export default function EmailOnboardingScreen() {
   const [focusedIndex, setFocusedIndex] = useState<number | null>(0);
 
   const emailInputRef = useRef<TextInput>(null);
+  const sendInFlightRef = useRef(false);
+
+  const formatSendError = (e: any): { title: string; message: string } => {
+    const status = e instanceof AuthApiError ? e.status : e?.status;
+    if (status === 400) {
+      return { title: 'Invalid Email', message: e?.message || 'Please enter a valid email address.' };
+    }
+    if (status === 429) {
+      const wait = typeof e?.retryAfterSeconds === 'number' ? e.retryAfterSeconds : undefined;
+      if (wait && wait > 0) setSecondsLeft(wait);
+      return {
+        title: 'Please Wait',
+        message: e?.message || `Too many requests. Try again in ${wait || 60} seconds.`,
+      };
+    }
+    if (status === 502 || status === 503) {
+      return {
+        title: 'Email Service Unavailable',
+        message: e?.message || 'Could not deliver the verification email right now. Please try again shortly.',
+      };
+    }
+    if (status && status >= 500) {
+      return { title: 'Server Error', message: 'Something went wrong on our server. Please try again.' };
+    }
+    if (e?.isNetworkError) {
+      return { title: 'Connection Error', message: e?.message || 'Check your network connection and try again.' };
+    }
+    return { title: 'Could not send code', message: e?.message || 'Please try again.' };
+  };
 
   // OTP 6 input refs
   const ref0 = useRef<TextInput>(null);
@@ -47,17 +77,26 @@ export default function EmailOnboardingScreen() {
   const enteredOtp = otp.join('');
 
   const handleSendCode = async () => {
-    if (!isValidEmail) return;
+    if (!isValidEmail || loading || sendInFlightRef.current) return;
+    sendInFlightRef.current = true;
     setLoading(true);
     try {
-      await sendEmailOTP(email.trim());
+      const res = await sendEmailOTP(email.trim());
       onboarding.setEmail(email.trim());
       setOtp(['', '', '', '', '', '']);
-      setSecondsLeft(RESEND_SECONDS);
+      const nextWait =
+        typeof res?.retryAfter === 'number'
+          ? res.retryAfter
+          : typeof res?.cooldownSeconds === 'number'
+            ? res.cooldownSeconds
+            : RESEND_SECONDS;
+      setSecondsLeft(nextWait);
       setStep('verify');
     } catch (e: any) {
-      Alert.alert('Could not send code', e?.message || 'Please try again.');
+      const errInfo = formatSendError(e);
+      Alert.alert(errInfo.title, errInfo.message);
     } finally {
+      sendInFlightRef.current = false;
       setLoading(false);
     }
   };
@@ -125,15 +164,24 @@ export default function EmailOnboardingScreen() {
   };
 
   const handleResend = async () => {
-    if (secondsLeft > 0 || resending) return;
+    if (secondsLeft > 0 || resending || sendInFlightRef.current) return;
+    sendInFlightRef.current = true;
     setResending(true);
     try {
       const res = await sendEmailOTP(email.trim());
-      setSecondsLeft(RESEND_SECONDS);
+      const nextWait =
+        typeof res?.retryAfter === 'number'
+          ? res.retryAfter
+          : typeof res?.cooldownSeconds === 'number'
+            ? res.cooldownSeconds
+            : RESEND_SECONDS;
+      setSecondsLeft(nextWait);
       Alert.alert('Code Sent', 'A new verification code has been sent to your email.');
     } catch (e: any) {
-      Alert.alert('Error', e?.message || 'Could not resend code.');
+      const errInfo = formatSendError(e);
+      Alert.alert(errInfo.title, errInfo.message);
     } finally {
+      sendInFlightRef.current = false;
       setResending(false);
     }
   };
@@ -146,7 +194,7 @@ export default function EmailOnboardingScreen() {
           if (step === 'verify') {
             setStep('input');
           } else {
-            router.back();
+            safeBack(router, '/intro');
           }
         }}
       />

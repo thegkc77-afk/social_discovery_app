@@ -9,6 +9,7 @@ import OnboardingHeader from '../../components/onboarding/OnboardingHeader';
 import { verifyOTP, sendOTP, verifyTwoFactor } from '../../services/auth';
 import { useOnboarding } from '../../context/OnboardingContext';
 import { setOnboardingCompleted } from '../../utils/storage';
+import { safeBack } from '../../utils/navigation';
 
 const RESEND_SECONDS = 30;
 
@@ -166,7 +167,7 @@ export default function OtpScreen() {
                 {is2FA ? phone : `${dialCode} ${phone || 'XXXXX XXXXX'}`}
               </Text>.
             </Text>
-            <TouchableOpacity onPress={() => router.back()} activeOpacity={0.7} style={styles.editBtn}>
+            <TouchableOpacity onPress={() => safeBack(router, '/onboarding/phone')} activeOpacity={0.7} style={styles.editBtn}>
               <Text style={styles.editPhoneText}>Edit phone number</Text>
             </TouchableOpacity>
           </View>

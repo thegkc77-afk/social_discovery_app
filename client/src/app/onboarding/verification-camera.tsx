@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { View, StyleSheet, TouchableOpacity, Platform, Alert } from 'react-native';
 import { Text } from '../../components/ui/AppText';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -9,6 +9,7 @@ import VerificationFrame from '../../components/onboarding/VerificationFrame';
 import { useOnboarding } from '../../context/OnboardingContext';
 import { startVerificationSession, toClientVerificationStatus } from '../../services/verification';
 import { updateActiveUser } from '../../data/mockData';
+import { safeBack, useSafeHardwareBack } from '../../utils/navigation';
 
 const INSTRUCTIONS = [
   'Look straight at the camera',
@@ -30,9 +31,13 @@ export default function VerificationCameraScreen() {
   const onboarding = useOnboarding();
   const [stepIndex, setStepIndex] = useState(0);
   const [sessionId, setSessionId] = useState<string | undefined>(readSessionId(params.sessionId));
+  const sessionStartedRef = useRef(false);
+
+  useSafeHardwareBack(router, '/onboarding/verification-intro');
 
   useEffect(() => {
-    if (sessionId) return;
+    if (sessionId || sessionStartedRef.current) return;
+    sessionStartedRef.current = true;
 
     const createSession = async () => {
       try {
@@ -78,7 +83,7 @@ export default function VerificationCameraScreen() {
       </VerificationFrame>
 
       <View style={styles.topBar}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backButton} hitSlop={10}>
+        <TouchableOpacity onPress={() => safeBack(router, '/onboarding/verification-intro')} style={styles.backButton} hitSlop={10}>
           <ArrowLeft size={22} color={Colors.white} />
         </TouchableOpacity>
         <Text style={styles.topBarTitle}>Verify yourself</Text>

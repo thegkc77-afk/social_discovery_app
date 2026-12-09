@@ -3,10 +3,9 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "start:server": "cd server && npm run dev",
-    "start:client": "cd client && npm start",
+    "start:server": "cd server && npm start",
+    "start:client": "cd client && npm run dev",
     "start:web": "cd client && npm run web",
     "build:server": "cd server && npm run build"
   }
 }
-

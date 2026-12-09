@@ -1,26 +1,28 @@
 import React from 'react';
 import { View, StyleSheet, TouchableOpacity } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useRouter, type Href } from 'expo-router';
 import { ArrowLeft } from 'lucide-react-native';
 import { Colors, Gradients } from '../../constants/theme';
 import { LinearGradient } from 'expo-linear-gradient';
+import { safeBack } from '../../utils/navigation';
 
 interface OnboardingHeaderProps {
   progress: number; // Decimal progress value between 0 and 1 (e.g. 0.4 for 40%)
   onBackPress?: () => void;
   hideBack?: boolean;
+  fallbackRoute?: Href;
 }
 
 const SEGMENTS = 5;
 
-export default function OnboardingHeader({ progress, onBackPress, hideBack }: OnboardingHeaderProps) {
+export default function OnboardingHeader({ progress, onBackPress, hideBack, fallbackRoute = '/intro' }: OnboardingHeaderProps) {
   const router = useRouter();
 
   const handleBack = () => {
     if (onBackPress) {
       onBackPress();
     } else {
-      router.back();
+      safeBack(router, fallbackRoute);
     }
   };
 

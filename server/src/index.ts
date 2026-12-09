@@ -37,6 +37,10 @@ app.use('/api/talk-now', talkNowRoutes);
 app.use('/api/matches', matchesRoutes);
 app.use('/api/social', socialRoutes);
 
+app.use('/api', (_req: Request, res: Response) => {
+  res.status(404).json({ success: false, message: 'API endpoint not found' });
+});
+
 app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
   console.error('[ServerError]', err);
   res.status(err.status || 500).json({
@@ -46,16 +50,22 @@ app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
 });
 
 import { isSupabaseConfigured, supabase } from './db/supabase.js';
-import { isEmailConfigured } from './services/email.service.js';
+import { isEmailConfigured, verifyEmailTransporter } from './services/email.service.js';
 import { isSmsConfigured } from './services/sms.service.js';
 
 server.listen(ENV.PORT, '0.0.0.0', () => {
   console.log(`🚀 VibeMatch Server running on http://0.0.0.0:${ENV.PORT}`);
 
   if (isEmailConfigured()) {
-    console.log('✅ [EmailService] Welcome email delivery configured.');
+    verifyEmailTransporter().then((result) => {
+      if (result.ok) {
+        console.log('✅ [EmailService] Gmail SMTP transporter verified and ready.');
+      } else {
+        console.warn(`⚠️  [EmailService] Gmail SMTP verification failed: ${result.error}`);
+      }
+    });
   } else {
-    console.log('⚠️  [EmailService] SMTP / Resend not configured. Set SMTP_USER/SMTP_PASS or RESEND_API_KEY in server/.env.local to send welcome emails.');
+    console.log('⚠️  [EmailService] EMAIL_USER/EMAIL_PASS not configured in server/.env');
   }
 
   let directSmsReady = isSmsConfigured();

@@ -15,9 +15,11 @@ import { getUserCache } from '../utils/storage';
 import { getLocationName } from '../utils/location';
 
 import { connectSocket, getSocket } from '../services/socket';
+import { safeBack, useSafeHardwareBack } from '../utils/navigation';
 
 export default function MatchScreen() {
   const router = useRouter();
+  useSafeHardwareBack(router, '/talk-now');
   const params = useLocalSearchParams();
   const topic = (params.topic as string) || 'Gaming';
 
@@ -199,7 +201,7 @@ export default function MatchScreen() {
       )}
       {status === 'searching' ? (
         <View style={styles.searchingContent}>
-          <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
+          <TouchableOpacity onPress={() => safeBack(router, '/talk-now')} style={styles.backButton}>
             <ArrowLeft size={22} color={Colors.text} />
           </TouchableOpacity>
 

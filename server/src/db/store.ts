@@ -1,6 +1,12 @@
 import { v4 as uuidv4 } from 'uuid';
+import crypto from 'crypto';
+import { ENV } from '../config/env.js';
 import { sqlite } from './sqlite.js';
 import { supabase, isSupabaseConfigured } from './supabase.js';
+
+function hashOtpCode(target: string, otp: string): string {
+  return crypto.createHash('sha256').update(`${target.trim().toLowerCase()}:${otp.trim()}`).digest('hex');
+}
 
 export interface User {
   id: string;
@@ -130,32 +136,67 @@ class DatabaseStore {
     return DEFAULT_INTENTS;
   }
 
-  public createOtp(phone: string, otp: string): { id: string; expiresAt: string } {
+  public createOtp(target: string, otp: string, expiryMinutes = ENV.OTP_EXPIRY_MINUTES): { id: string; expiresAt: string } {
+    const cleanTarget = target.trim().toLowerCase();
     const id = uuidv4();
     const now = new Date();
-    const expiresAt = new Date(now.getTime() + 10 * 60 * 1000).toISOString();
+    const expiresAt = new Date(now.getTime() + expiryMinutes * 60 * 1000).toISOString();
+    const otpHash = hashOtpCode(cleanTarget, otp);
 
-    sqlite.prepare('DELETE FROM otps WHERE phone = ?').run(phone);
+    sqlite.prepare('DELETE FROM otps WHERE phone = ?').run(cleanTarget);
     sqlite
-      .prepare('INSERT INTO otps (id, phone, otp, expires_at, verified, created_at) VALUES (?, ?, ?, ?, 0, ?)')
-      .run(id, phone, otp, expiresAt, now.toISOString());
+      .prepare('INSERT INTO otps (id, phone, otp, expires_at, verified, attempts, created_at) VALUES (?, ?, ?, ?, 0, 0, ?)')
+      .run(id, cleanTarget, otpHash, expiresAt, now.toISOString());
 
     return { id, expiresAt };
   }
 
-  public verifyOtp(phone: string, inputOtp: string): boolean {
-    const row = sqlite
-      .prepare('SELECT * FROM otps WHERE phone = ? AND otp = ? AND verified = 0 ORDER BY created_at DESC LIMIT 1')
-      .get(phone, inputOtp) as any;
+  public deleteOtp(target: string): void {
+    const cleanTarget = target.trim().toLowerCase();
+    sqlite.prepare('DELETE FROM otps WHERE phone = ?').run(cleanTarget);
+  }
 
-    if (!row) return false;
+  public verifyOtpDetailed(
+    target: string,
+    inputOtp: string,
+    maxAttempts = 5
+  ): { valid: boolean; reason?: 'not_found' | 'expired' | 'max_attempts' | 'invalid' } {
+    const cleanTarget = target.trim().toLowerCase();
+    const row = sqlite
+      .prepare('SELECT * FROM otps WHERE phone = ? AND verified = 0 ORDER BY created_at DESC LIMIT 1')
+      .get(cleanTarget) as any;
+
+    if (!row) return { valid: false, reason: 'not_found' };
 
     if (new Date(row.expires_at).getTime() < Date.now()) {
-      return false;
+      sqlite.prepare('DELETE FROM otps WHERE id = ?').run(row.id);
+      return { valid: false, reason: 'expired' };
+    }
+
+    const attempts = Number(row.attempts || 0);
+    if (attempts >= maxAttempts) {
+      return { valid: false, reason: 'max_attempts' };
+    }
+
+    const expectedHash = hashOtpCode(cleanTarget, inputOtp);
+    const matches =
+      row.otp.length === expectedHash.length &&
+      crypto.timingSafeEqual(Buffer.from(row.otp, 'utf8'), Buffer.from(expectedHash, 'utf8'));
+
+    if (!matches) {
+      sqlite.prepare('UPDATE otps SET attempts = COALESCE(attempts, 0) + 1 WHERE id = ?').run(row.id);
+      if (attempts + 1 >= maxAttempts) {
+        return { valid: false, reason: 'max_attempts' };
+      }
+      return { valid: false, reason: 'invalid' };
     }
 
     sqlite.prepare('UPDATE otps SET verified = 1 WHERE id = ?').run(row.id);
-    return true;
+    return { valid: true };
+  }
+
+  public verifyOtp(phone: string, inputOtp: string): boolean {
+    return this.verifyOtpDetailed(phone, inputOtp).valid;
   }
 
   public async createUser(user: User): Promise<User> {
