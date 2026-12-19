@@ -45,7 +45,9 @@ router.get('/discovery', authMiddleware, (req: AuthenticatedRequest, res: Respon
       avatar: u.photos[0] || u.avatar || '',
       detailImage: u.photos[1] || u.photos[0] || u.avatar || '',
       distance: privateDistanceLabel(distance),
-      location: u.location?.name || '',
+      // The saved location label ("Home, Kankarbagh") is only ever shown to its
+      // owner; nearby people get the coarse distance band instead.
+      location: '',
       online: false,
       vibes: u.interests,
       intent: u.intents[0] ?? '',
