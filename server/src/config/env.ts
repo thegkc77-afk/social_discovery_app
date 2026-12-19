@@ -31,8 +31,22 @@ function resolveJwtSecret(): string {
   return randomBytes(32).toString('base64url');
 }
 
+function resolveTrustProxy(): boolean | number | string {
+  const raw = process.env.TRUST_PROXY?.trim();
+  if (!raw || raw === 'false' || raw === '0') return false;
+  if (raw === 'true') return true;
+  if (/^\d+$/.test(raw)) return Number(raw);
+  // Express accepts a comma-separated list of addresses or subnets.
+  return raw;
+}
+
 export const ENV = {
   PORT: parseInt(process.env.PORT || '5000', 10),
+  // How many reverse proxies sit in front of the API. Without it req.ip is the
+  // proxy's address, so every per-IP limit becomes one shared bucket.
+  TRUST_PROXY: resolveTrustProxy(),
+  // Absolute public base URL for links sent by email.
+  PUBLIC_BASE_URL: (process.env.PUBLIC_BASE_URL || '').trim().replace(/\/+$/, ''),
   JWT_SECRET: resolveJwtSecret(),
   CLIENT_ORIGIN: process.env.CLIENT_ORIGIN || (process.env.NODE_ENV === 'production' ? '' : 'http://localhost:8081,http://127.0.0.1:8081'),
   SUPABASE_URL: process.env.SUPABASE_URL || '',
