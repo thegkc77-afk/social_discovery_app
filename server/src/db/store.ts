@@ -857,6 +857,10 @@ class DatabaseStore {
     return id;
   }
 
+  public postExists(postId: string): boolean {
+    return Boolean(sqlite.prepare('SELECT 1 FROM posts WHERE id = ?').get(postId));
+  }
+
   public toggleLike(postId: string, userId: string): boolean {
     const exists = sqlite.prepare('SELECT 1 FROM post_likes WHERE post_id = ? AND user_id = ?').get(postId, userId);
     if (exists) {
@@ -871,9 +875,19 @@ class DatabaseStore {
   }
 
   public getFeed(currentUserId?: string): FeedPost[] {
+    // Posts from suspended or hidden accounts never surface, and a block hides
+    // both directions, so blocking someone also removes them from the feed.
     const rows = sqlite
-      .prepare('SELECT p.*, u.name, u.avatar, u.date_of_birth, u.bio, u.verification_status FROM posts p JOIN users u ON p.user_id = u.id ORDER BY p.created_at DESC LIMIT 30')
-      .all() as any[];
+      .prepare(`SELECT p.*, u.name, u.avatar, u.date_of_birth, u.bio, u.verification_status
+        FROM posts p JOIN users u ON p.user_id = u.id
+        WHERE u.account_status = 'active' AND u.profile_visible = 1
+          AND (? IS NULL OR p.user_id NOT IN (
+            SELECT blocked_id FROM blocks WHERE blocker_id = ?
+            UNION
+            SELECT blocker_id FROM blocks WHERE blocked_id = ?
+          ))
+        ORDER BY p.created_at DESC LIMIT 30`)
+      .all(currentUserId ?? null, currentUserId ?? null, currentUserId ?? null) as any[];
 
     return rows.map((r) => {
       let likedByMe = false;
@@ -919,16 +933,22 @@ class DatabaseStore {
     );
   }
 
-  public getStories() {
+  public getStories(viewerId?: string) {
     const rows = sqlite
       .prepare(`
       SELECT s.*, u.name, u.avatar, u.verification_status
       FROM stories s
       JOIN users u ON s.user_id = u.id
       WHERE s.expires_at > ?
+        AND u.account_status = 'active' AND u.profile_visible = 1
+        AND (? IS NULL OR s.user_id NOT IN (
+          SELECT blocked_id FROM blocks WHERE blocker_id = ?
+          UNION
+          SELECT blocker_id FROM blocks WHERE blocked_id = ?
+        ))
       ORDER BY s.created_at DESC
     `)
-      .all() as any[];
+      .all(new Date().toISOString(), viewerId ?? null, viewerId ?? null, viewerId ?? null) as any[];
 
     const groups = new Map<string, any>();
     for (const r of rows) {
