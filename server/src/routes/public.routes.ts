@@ -4,16 +4,7 @@ import { ENV } from '../config/env.js';
 import { WindowCounter } from '../lib/rateLimit.js';
 import { db } from '../db/store.js';
 import { isEmailConfigured, sendAccountDeletionEmail } from '../services/email.service.js';
-import {
-  CONTACT_EMAIL,
-  PRIVACY_SECTIONS,
-  PRIVACY_TITLE,
-  PRIVACY_UPDATED,
-  TERMS_SECTIONS,
-  TERMS_TITLE,
-  TERMS_UPDATED,
-  type LegalSection,
-} from '../content/legal.js';
+import { CONTACT_EMAIL } from '../content/legal.js';
 
 const router = Router();
 
@@ -75,23 +66,22 @@ function layout(title: string, body: string): string {
 </html>`;
 }
 
-function legalPage(title: string, updated: string, sections: LegalSection[]): string {
-  const body = sections
-    .map((section) => `<h2>${escapeHtml(section.heading)}</h2>${section.paragraphs
-      .map((paragraph) => `<p>${escapeHtml(paragraph)}</p>`)
-      .join('')}`)
-    .join('');
-  return layout(title, `<div class="card"><h1>${escapeHtml(title)}</h1>
-    <p class="meta">Last updated ${escapeHtml(updated)}</p>${body}
-    <p class="note">Questions: <a href="mailto:${escapeHtml(CONTACT_EMAIL)}">${escapeHtml(CONTACT_EMAIL)}</a></p></div>`);
-}
+/**
+ * The Terms and the Privacy Policy are published once, as static pages on
+ * GitHub Pages, so there is a single public copy of each document. These
+ * routes only redirect there, for links that are already in the wild.
+ * LEGAL_PAGES_BASE_URL points them somewhere else without a code change.
+ */
+const LEGAL_PAGES_BASE = (
+  process.env.LEGAL_PAGES_BASE_URL || 'https://thegkc77-afk.github.io/social_discovery_app'
+).replace(/\/+$/, '');
 
 router.get('/legal/terms', (_req: Request, res: Response) => {
-  res.type('html').send(legalPage(TERMS_TITLE, TERMS_UPDATED, TERMS_SECTIONS));
+  res.redirect(302, `${LEGAL_PAGES_BASE}/terms.html`);
 });
 
 router.get('/legal/privacy', (_req: Request, res: Response) => {
-  res.type('html').send(legalPage(PRIVACY_TITLE, PRIVACY_UPDATED, PRIVACY_SECTIONS));
+  res.redirect(302, `${LEGAL_PAGES_BASE}/privacy.html`);
 });
 
 router.get('/delete-account', (_req: Request, res: Response) => {
