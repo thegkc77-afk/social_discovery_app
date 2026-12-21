@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, StyleSheet, ScrollView, TouchableOpacity, Platform, StatusBar, Alert, Modal } from 'react-native';
+import { View, StyleSheet, ScrollView, TouchableOpacity, Platform, StatusBar, Alert, Modal, Linking } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Text, TextInput } from '../components/ui/AppText';
 import { Colors } from '../constants/theme';
@@ -13,6 +13,7 @@ import { getUserCache, saveUserCache } from '../utils/storage';
 import { deleteAccount, deletionRequestUrl } from '../services/account';
 import { fetchNotificationPrefs, saveNotificationPrefs, type NotificationPrefs } from '../services/notifications';
 import { safeBack, useSafeHardwareBack } from '../utils/navigation';
+import { PRIVACY_URL, TERMS_URL } from '../config/legalUrls';
 import {
   ArrowLeft,
   ChevronRight,
@@ -447,13 +448,13 @@ export default function SettingsScreen() {
             icon={<FileText size={18} color="#E8407F" strokeWidth={2.2} />}
             title="Terms of Service"
             subtitle="The rules for using VibeMatch"
-            onPress={() => router.push('/legal/terms')}
+            onPress={() => { void Linking.openURL(TERMS_URL); }}
           />
           <SettingRow
             icon={<Shield size={18} color="#E8407F" strokeWidth={2.2} />}
             title="Privacy Policy"
             subtitle="What we collect, who sees it, how to delete it"
-            onPress={() => router.push('/legal/privacy')}
+            onPress={() => { void Linking.openURL(PRIVACY_URL); }}
             isLast
           />
         </View>
