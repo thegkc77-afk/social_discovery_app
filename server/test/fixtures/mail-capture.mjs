@@ -9,8 +9,10 @@ const meta = require(packagePath);
 const mailer = (await import(pathToFileURL(path.resolve(path.dirname(packagePath), meta.exports?.['.']?.import ?? meta.main)).href)).default;
 mailer.createTransport = () => ({
   verify: async () => true,
-  sendMail: async ({to, subject}) => {
-    const code = subject.match(/\b\d{6}\b/)?.[0];
+  sendMail: async ({to, subject, text, html}) => {
+    // The code lives in the body, never in the subject line.
+    const body = typeof text === 'string' && text ? text : String(html ?? '').replace(/<[^>]+>/g, ' ');
+    const code = body.match(/\b\d{6}\b/)?.[0] ?? subject.match(/\b\d{6}\b/)?.[0];
     if (!code || typeof to !== 'string' || !to.endsWith('@vibematch.example')) throw new Error('Invalid test capture envelope');
     fs.appendFileSync(process.env.VIBEMATCH_QA_MAIL_PATH, JSON.stringify({ to, code })+'\n', {mode: 0o600});
     return { messageId:'test-only',accepted:[to],rejected:[] };

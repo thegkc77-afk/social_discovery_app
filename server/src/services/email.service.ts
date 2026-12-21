@@ -111,9 +111,13 @@ export async function sendEmailOtp(toEmail: string, otpCode: string): Promise<Em
   const { user } = getEmailCredentials();
   const fromAddress = ENV.SMTP_FROM || `"VibeMatch" <${user}>`;
   const expiryMinutes = ENV.OTP_EXPIRY_MINUTES;
-  const subject = `Your VibeMatch Verification Code: ${otpCode}`;
+  // The code stays in the body only: a subject that carries it shows up on a
+  // locked phone or a smartwatch before the person opens the email.
+  const subject = 'Your VibeMatch verification code';
 
   const textBody = `VibeMatch - Verify Your Email
+
+Your verification code is inside this email. If you did not ask for it, you can ignore this message.
 
 Your 6-digit verification code is: ${otpCode}
 
@@ -131,6 +135,8 @@ Security Notice: Never share this code with anyone. If you did not request this 
   <title>Verify Your Email - VibeMatch</title>
 </head>
 <body style="margin: 0; padding: 0; background-color: #FFF9FA; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #151922;">
+  <!-- Preview text: clients that show a snippet take this line, which carries no code. -->
+  <div style="display: none; font-size: 1px; line-height: 1px; max-height: 0; max-width: 0; opacity: 0; overflow: hidden; color: #FFF9FA;">Your verification code is inside this email. If you did not ask for it, you can ignore this message.</div>
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="padding: 32px 16px;">
     <tr>
       <td align="center">
