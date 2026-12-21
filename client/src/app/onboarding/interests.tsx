@@ -293,15 +293,6 @@ export default function InterestsScreen() {
             <ArrowRight size={20} color="#FFB5C7" strokeWidth={2.5} style={{ marginLeft: 6 }} />
           </View>
         )}
-
-        {/* Minimal Progress Indicator Dots: ● ━ ━ ━ ━ */}
-        <View style={styles.progressIndicatorRow}>
-          <View style={[styles.progressDot, styles.progressDotActive]} />
-          <View style={[styles.progressDot, styles.progressDotInactive]} />
-          <View style={[styles.progressDot, styles.progressDotInactive]} />
-          <View style={[styles.progressDot, styles.progressDotInactive]} />
-          <View style={[styles.progressDot, styles.progressDotInactive]} />
-        </View>
       </View>
     </SafeAreaView>
   );
@@ -460,7 +451,9 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFF1F5',
     paddingHorizontal: 20,
     paddingTop: 14,
-    paddingBottom: Platform.OS === 'ios' ? 24 : 16,
+    // 6px more than before: the dot row that used to sit under the button was
+    // 6px tall, and the footer is anchored to the bottom edge.
+    paddingBottom: Platform.OS === 'ios' ? 30 : 22,
     borderTopWidth: 1,
     borderTopColor: 'rgba(243, 220, 227, 0.4)',
   },
@@ -497,24 +490,6 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: '#FFB5C7',
     letterSpacing: 0.3,
-  },
-  progressIndicatorRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-  },
-  progressDot: {
-    height: 6,
-    borderRadius: 3,
-  },
-  progressDotActive: {
-    width: 24,
-    backgroundColor: '#E8407F',
-  },
-  progressDotInactive: {
-    width: 8,
-    backgroundColor: '#F7C6D8',
   },
 });
 
