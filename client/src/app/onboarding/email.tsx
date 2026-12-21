@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { View, StyleSheet, KeyboardAvoidingView, Platform, ScrollView, Pressable, TouchableOpacity, ActivityIndicator } from 'react-native';
+import { View, StyleSheet, KeyboardAvoidingView, Platform, ScrollView, Pressable, TouchableOpacity, ActivityIndicator, Linking } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Text, TextInput } from '../../components/ui/AppText';
 import { useRouter } from 'expo-router';
@@ -11,6 +11,7 @@ import {
   GOOGLE_SIGN_IN_NATIVE_MESSAGE,
   GOOGLE_SIGN_IN_TERMS_MESSAGE,
 } from '../../config/socialAuth';
+import { PRIVACY_URL, TERMS_URL } from '../../config/legalUrls';
 import { requestGoogleIdToken } from '../../services/googleAuth';
 import OnboardingHeader from '../../components/onboarding/OnboardingHeader';
 import { sendEmailOTP, verifyEmailOTP, signInWithGoogle, AuthApiError } from '../../services/auth';
@@ -300,9 +301,9 @@ export default function EmailOnboardingScreen() {
                 </View>
                 <Text style={styles.consentText}>
                   I am 18 or older and I agree to the{' '}
-                  <Text style={styles.consentLink} onPress={() => router.push('/legal/terms')}>Terms of Service</Text>
+                  <Text style={styles.consentLink} onPress={() => { void Linking.openURL(TERMS_URL); }}>Terms of Service</Text>
                   {' '}and the{' '}
-                  <Text style={styles.consentLink} onPress={() => router.push('/legal/privacy')}>Privacy Policy</Text>.
+                  <Text style={styles.consentLink} onPress={() => { void Linking.openURL(PRIVACY_URL); }}>Privacy Policy</Text>.
                 </Text>
               </TouchableOpacity>
 
