@@ -79,9 +79,9 @@ server.listen(ENV.PORT, '0.0.0.0', () => {
   if (isEmailConfigured()) {
     verifyEmailTransporter().then((result) => {
       if (result.ok) {
-        console.log(`✅ [EmailService] Gmail SMTP transporter verified and ready. Login codes are sent as ${getSenderAddress()}.`);
+        console.log(`✅ [EmailService] SMTP ready via ${ENV.SMTP_HOST}:${ENV.SMTP_PORT}. Login codes are sent as ${getSenderAddress()}.`);
       } else {
-        console.warn(`⚠️  [EmailService] Gmail SMTP verification failed: ${result.error}`);
+        console.warn(`⚠️  [EmailService] SMTP verification failed via ${ENV.SMTP_HOST}:${ENV.SMTP_PORT}: ${result.error}`);
       }
     });
   } else {

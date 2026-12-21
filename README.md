@@ -154,7 +154,8 @@ Run from the repository root:
 | `JWT_SECRET` | production | HS256 signing key. At least 32 bytes in production or the server refuses to start; in development a random per-process key is generated, so sessions end on restart |
 | `CLIENT_ORIGIN` | production | Comma-separated exact browser origins allowed by CORS and Socket.IO, e.g. `https://app.example.com`. Defaults to `http://localhost:8081,http://127.0.0.1:8081` outside production |
 | `EMAIL_USER` / `EMAIL_PASS` | for OTP email | Gmail SMTP account and 16-character app password. Use the VibeMatch mailbox (`vibematch10@gmail.com`), not a personal one: this is the address users see on login codes |
-| `SMTP_HOST` / `SMTP_PORT` | no | SMTP overrides, default `smtp.gmail.com:465` |
+| `SMTP_HOST` / `SMTP_PORT` | no | SMTP server, default `smtp.gmail.com:465`. Point these at a relay when the host blocks outbound SMTP ports |
+| `SMTP_SECURE` | no | Implicit TLS from the first byte. Defaults to true on port 465, false elsewhere (STARTTLS) |
 | `SMTP_USER` / `SMTP_PASS` | no | SMTP credentials, used when `EMAIL_USER` / `EMAIL_PASS` are unset |
 | `SMTP_FROM` | no | From header for OTP mail. Defaults to `"VibeMatch" <EMAIL_USER>`; only the address is taken, the display name is always VibeMatch |
 | `OTP_EXPIRY_MINUTES` | no | Code lifetime, default `5` |

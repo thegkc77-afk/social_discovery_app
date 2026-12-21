@@ -60,11 +60,11 @@ export function getFromHeader(): string {
 
 function safeSmtpFailure(error: unknown): string {
   const { code, responseCode } = (error ?? {}) as { code?: string; responseCode?: number };
-  if (code === 'EDEADLINE') return 'Gmail SMTP request timed out';
-  if (code === 'EAUTH' || responseCode === 535) return 'Gmail rejected SMTP authentication (535)';
-  if (code === 'ENOTFOUND' || code === 'EDNS' || code === 'EAI_AGAIN') return 'Could not resolve Gmail SMTP host';
-  if (code === 'ETIMEDOUT' || code === 'ECONNECTION' || code === 'ESOCKET') return 'Could not connect to Gmail SMTP';
-  return 'Gmail SMTP request failed';
+  if (code === 'EDEADLINE') return 'Mail server request timed out';
+  if (code === 'EAUTH' || responseCode === 535) return 'Mail server rejected SMTP authentication (535)';
+  if (code === 'ENOTFOUND' || code === 'EDNS' || code === 'EAI_AGAIN') return 'Could not resolve the mail server host';
+  if (code === 'ETIMEDOUT' || code === 'ECONNECTION' || code === 'ESOCKET') return 'Could not connect to the mail server';
+  return 'Mail server request failed';
 }
 
 function acceptedRecipient(info: { accepted?: unknown }, recipient: string): boolean {
@@ -82,8 +82,13 @@ export function getTransporter(): Transporter | null {
   const { user, pass } = getEmailCredentials();
   if (!user || !pass) return null;
 
+  // Host, port and TLS all come from configuration. The defaults are Gmail, so
+  // an existing deployment behaves exactly as before; setting SMTP_HOST points
+  // the same code at a relay that is reachable from the host.
   cachedTransporter = nodemailer.createTransport({
-    service: 'gmail',
+    host: ENV.SMTP_HOST,
+    port: ENV.SMTP_PORT,
+    secure: ENV.SMTP_SECURE,
     dnsTimeout: 5000,
     connectionTimeout: 8000,
     greetingTimeout: 8000,
@@ -126,7 +131,7 @@ export async function sendEmailOtp(toEmail: string, otpCode: string): Promise<Em
 
   const transporter = getTransporter();
   if (!transporter) {
-    return { sent: false, provider: 'none', reason: 'Gmail SMTP credentials not configured' };
+    return { sent: false, provider: 'none', reason: 'Email credentials are not configured' };
   }
 
   const fromAddress = getFromHeader();
@@ -227,7 +232,7 @@ export async function sendWelcomeEmail(toEmail: string, displayName?: string): P
   }
   const transporter = getTransporter();
   if (!transporter) {
-    return { sent: false, provider: 'none', reason: 'Gmail SMTP credentials not configured' };
+    return { sent: false, provider: 'none', reason: 'Email credentials are not configured' };
   }
 
   const fromAddress = getFromHeader();

@@ -40,6 +40,17 @@ function resolveTrustProxy(): boolean | number | string {
   return raw;
 }
 
+// Port 465 speaks TLS from the first byte; every other port starts plain and
+// upgrades with STARTTLS. SMTP_SECURE overrides the guess for odd relays.
+function resolveSmtpSecure(port: number): boolean {
+  const raw = (process.env.SMTP_SECURE || '').trim().toLowerCase();
+  if (raw === 'true' || raw === '1') return true;
+  if (raw === 'false' || raw === '0') return false;
+  return port === 465;
+}
+
+const SMTP_PORT = parseInt(process.env.SMTP_PORT || '465', 10);
+
 export const ENV = {
   PORT: parseInt(process.env.PORT || '5000', 10),
   // How many reverse proxies sit in front of the API. Without it req.ip is the
@@ -52,8 +63,12 @@ export const ENV = {
   SUPABASE_URL: process.env.SUPABASE_URL || '',
   SUPABASE_ANON_KEY: process.env.SUPABASE_ANON_KEY || '',
   SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY || '',
+  // The SMTP server that carries the login codes. Gmail by default; point it at
+  // a relay when the host blocks outbound SMTP ports (Render's free web
+  // services block 25, 465 and 587, so a relay on another port is the way out).
   SMTP_HOST: process.env.SMTP_HOST || 'smtp.gmail.com',
-  SMTP_PORT: parseInt(process.env.SMTP_PORT || '465', 10),
+  SMTP_PORT,
+  SMTP_SECURE: resolveSmtpSecure(SMTP_PORT),
   SMTP_USER: process.env.SMTP_USER || '',
   SMTP_PASS: process.env.SMTP_PASS || '',
   SMTP_FROM: process.env.SMTP_FROM || '',

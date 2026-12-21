@@ -76,6 +76,16 @@ deployed commit and use a dedicated staging account to verify OTP delivery,
 sign-in and chat before considering the environment ready.
 
 
+## Login codes never arrive in production
+
+Check the server log for the SMTP line at startup. If it says `Could not
+connect to the mail server`, the host is blocking outbound SMTP: Render's free
+web services block ports 25, 465 and 587, so Gmail SMTP cannot work there.
+Move the sender to a relay that listens on an open port (`SMTP_HOST`,
+`SMTP_PORT`, `SMTP_SECURE`) or use an email API over HTTPS. `535` instead means
+the mailbox rejected the password - use a Gmail app password, never the account
+password.
+
 ## Local Gmail OTP troubleshooting
 
 Set `EMAIL_USER` and `EMAIL_PASS` together in the backend's ignored
