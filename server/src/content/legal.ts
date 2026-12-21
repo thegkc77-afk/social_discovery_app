@@ -10,7 +10,7 @@ export const TERMS_UPDATED = '16 December 2026';
 export const PRIVACY_TITLE = 'VibeMatch Privacy Policy';
 export const PRIVACY_UPDATED = '16 December 2026';
 
-export const CONTACT_EMAIL = 'thegkc77@gmail.com';
+export const CONTACT_EMAIL = 'vibematch10@gmail.com';
 
 export const TERMS_SECTIONS: LegalSection[] = [
   {
