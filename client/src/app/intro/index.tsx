@@ -98,6 +98,7 @@ export default function IntroScreen() {
         onScroll={onScroll}
         onMomentumScrollEnd={onMomentumScrollEnd}
         scrollEventThrottle={16}
+        contentContainerStyle={styles.slidesContent}
       >
         {slides.map(({ key, Component }) => (
           <Component key={key} />
@@ -145,6 +146,9 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#FFF1F5',
+  },
+  slidesContent: {
+    flexGrow: 1,
   },
   skipRow: {
     height: 52,

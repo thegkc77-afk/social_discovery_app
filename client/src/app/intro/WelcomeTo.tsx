@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, StyleSheet, Image, Dimensions } from 'react-native';
+import { View, StyleSheet, Image, Dimensions, Platform } from 'react-native';
 import { Text } from '../../components/ui/AppText';
 import VibeMatchLogo from '../../components/ui/VibeMatchLogo';
 
@@ -54,8 +54,12 @@ const styles = StyleSheet.create({
   slide: {
     width,
     paddingHorizontal: 24,
+    paddingBottom: 20,
     alignItems: 'center',
     justifyContent: 'center',
+    // Web puts each carousel child in a stretched wrapper; without this the
+    // slide keeps its content height and cannot centre itself.
+    ...Platform.select({ web: { height: '100%' } }),
   },
   content: {
     width: '100%',

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, StyleSheet, Dimensions, TouchableOpacity } from 'react-native';
+import { View, StyleSheet, Dimensions, TouchableOpacity, Platform } from 'react-native';
 import { Text } from '../../components/ui/AppText';
 import { useRouter } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -78,12 +78,12 @@ export function TalkNowArt() {
       <View style={styles.talkTopRow}>
         <Avatar
           size={54}
-          imageUri="https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=400&auto=format&fit=crop&q=80"
+          imageUri={require('../../../assets/images/cast/rohan.png')}
           style={{ zIndex: 2 }}
         />
         <Avatar
           size={54}
-          imageUri="https://images.unsplash.com/photo-1517841905240-472988babdf9?w=400&auto=format&fit=crop&q=80"
+          imageUri={require('../../../assets/images/cast/aanya.png')}
           style={{ marginLeft: -16, zIndex: 1 }}
         />
 
@@ -164,8 +164,13 @@ const styles = StyleSheet.create({
   slide: {
     width,
     paddingHorizontal: 24,
+    paddingBottom: 20,
     alignItems: 'center',
+    justifyContent: 'center',
     backgroundColor: '#FFF1F5',
+    // Web puts each carousel child in a stretched wrapper; without this the
+    // slide keeps its content height and cannot centre itself.
+    ...Platform.select({ web: { height: '100%' } }),
   },
   artBox: {
     width: '100%',

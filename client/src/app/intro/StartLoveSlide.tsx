@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, StyleSheet, Dimensions } from 'react-native';
+import { View, StyleSheet, Dimensions, Platform } from 'react-native';
 import { Text } from '../../components/ui/AppText';
 import Svg, { Circle, Path } from 'react-native-svg';
 import { Gamepad2, Plane, Music2, Palette, Heart } from 'lucide-react-native';
@@ -142,8 +142,13 @@ const styles = StyleSheet.create({
   slide: {
     width,
     paddingHorizontal: 24,
+    paddingBottom: 20,
     alignItems: 'center',
+    justifyContent: 'center',
     backgroundColor: '#FFF1F5',
+    // Web puts each carousel child in a stretched wrapper; without this the
+    // slide keeps its content height and cannot centre itself.
+    ...Platform.select({ web: { height: '100%' } }),
   },
   artBox: {
     width: '100%',

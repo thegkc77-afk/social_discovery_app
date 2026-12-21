@@ -7,7 +7,7 @@ import { Colors } from '../../constants/theme';
 interface AvatarProps {
   size: number;
   colors?: [string, string];
-  imageUri?: string;
+  imageUri?: string | number | { uri: string };
   style?: ViewStyle;
 }
 
@@ -35,7 +35,7 @@ export function Avatar({
         ]}
       >
         <Image
-          source={{ uri: imageUri }}
+          source={typeof imageUri === 'string' ? { uri: imageUri } : (imageUri as any)}
           style={{ width: '100%', height: '100%' }}
           resizeMode="cover"
         />

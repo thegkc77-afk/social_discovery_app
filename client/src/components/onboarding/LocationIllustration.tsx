@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, StyleSheet, Image, Dimensions } from 'react-native';
+import { View, StyleSheet, Image, Dimensions, ImageSourcePropType } from 'react-native';
 import { MapPin, Heart, Sparkles } from 'lucide-react-native';
 import { Colors } from '../../constants/theme';
 
@@ -10,25 +10,25 @@ const CARD_HEIGHT = 180;
 const AVATARS = [
   {
     id: '1',
-    uri: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=150&h=150&q=80',
+    source: require('../../../assets/images/cast/neha.png') as ImageSourcePropType,
     top: 15,
     left: 45,
   },
   {
     id: '2',
-    uri: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=150&h=150&q=80',
+    source: require('../../../assets/images/cast/arjun.png') as ImageSourcePropType,
     top: 25,
     right: 45,
   },
   {
     id: '3',
-    uri: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=150&h=150&q=80',
+    source: require('../../../assets/images/cast/priya.png') as ImageSourcePropType,
     bottom: 25,
     left: 30,
   },
   {
     id: '4',
-    uri: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&w=150&h=150&q=80',
+    source: require('../../../assets/images/cast/vikram.png') as ImageSourcePropType,
     bottom: 15,
     right: 30,
   },
@@ -74,7 +74,7 @@ export default function LocationIllustration() {
             avatar.right !== undefined && { right: avatar.right },
           ]}
         >
-          <Image source={{ uri: avatar.uri }} style={styles.avatarImage} />
+          <Image source={avatar.source} style={styles.avatarImage} />
           <View style={styles.heartBadge}>
             <Heart size={9} color={Colors.white} fill={Colors.white} />
           </View>

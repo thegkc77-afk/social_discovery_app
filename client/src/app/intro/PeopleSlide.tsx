@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, StyleSheet, Dimensions } from 'react-native';
+import { View, StyleSheet, Dimensions, Platform } from 'react-native';
 import { Text } from '../../components/ui/AppText';
 import Svg, { Circle, Path } from 'react-native-svg';
 import { Sparkles, Heart } from 'lucide-react-native';
@@ -60,7 +60,7 @@ export function PeopleArt() {
       <View style={styles.peopleRow}>
         <Avatar
           size={92}
-          imageUri="https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=400&auto=format&fit=crop&q=80"
+          imageUri={require('../../../assets/images/cast/rohan.png')}
           style={{ zIndex: 1 }}
         />
 
@@ -70,7 +70,7 @@ export function PeopleArt() {
 
         <Avatar
           size={92}
-          imageUri="https://images.unsplash.com/photo-1517841905240-472988babdf9?w=400&auto=format&fit=crop&q=80"
+          imageUri={require('../../../assets/images/cast/aanya.png')}
           style={{ zIndex: 1 }}
         />
       </View>
@@ -112,8 +112,13 @@ const styles = StyleSheet.create({
   slide: {
     width,
     paddingHorizontal: 24,
+    paddingBottom: 20,
     alignItems: 'center',
+    justifyContent: 'center',
     backgroundColor: '#FFF1F5',
+    // Web puts each carousel child in a stretched wrapper; without this the
+    // slide keeps its content height and cannot centre itself.
+    ...Platform.select({ web: { height: '100%' } }),
   },
   artBox: {
     width: '100%',
