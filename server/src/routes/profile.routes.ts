@@ -53,6 +53,18 @@ router.put('/', authMiddleware, (req: AuthenticatedRequest, res: Response) => {
   if (name !== undefined && (typeof name !== 'string' || name.trim().length < 2 || name.trim().length > 60)) {
     return res.status(400).json({ success: false, message: 'Enter a name between 2 and 60 characters.' });
   }
+  // These fields are shown to other people and stored per profile, so each one
+  // has to be a string of bounded length.
+  for (const [field, value, limit] of [
+    ['bio', bio, 500],
+    ['occupation', occupation, 80],
+    ['education', education, 80],
+    ['relationshipGoal', relationshipGoal, 80],
+  ] as const) {
+    if (value !== undefined && value !== null && (typeof value !== 'string' || value.length > limit)) {
+      return res.status(400).json({ success: false, message: `Keep ${field} under ${limit} characters.` });
+    }
+  }
   if (gender !== undefined && !['Man', 'Woman', 'Non-binary', 'Prefer not to say'].includes(gender)) {
     return res.status(400).json({ success: false, message: 'Choose a valid gender option.' });
   }
