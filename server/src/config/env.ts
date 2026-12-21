@@ -61,4 +61,10 @@ export const ENV = {
   EMAIL_PASS: process.env.EMAIL_PASS || process.env.SMTP_PASS || '',
   OTP_EXPIRY_MINUTES: Math.max(1, parseInt(process.env.OTP_EXPIRY_MINUTES || '5', 10) || 5),
   RESEND_API_KEY: process.env.RESEND_API_KEY || '',
+  // Firebase project that Google sign-in tokens are checked against. The value
+  // is public (it ships in the client bundle), so the known project is the
+  // default; set FIREBASE_PROJECT_ID to point at another project.
+  FIREBASE_PROJECT_ID: (process.env.FIREBASE_PROJECT_ID || 'vibematch-36fb9').trim(),
+  // Override for the certificate endpoint; tests point this at a local server.
+  FIREBASE_CERT_URL: (process.env.FIREBASE_CERT_URL || '').trim(),
 };

@@ -299,6 +299,32 @@ GitHub Actions workflows do the same builds: `.github/workflows/build-apk.yml` (
 
 Deployment targets, hosting dashboard settings, backup rules and the beta checklist are in [docs/BETA-RUNBOOK.md](docs/BETA-RUNBOOK.md); client environment and signing details are in [client/RELEASE.md](client/RELEASE.md).
 
+## Troubleshooting
+
+**Login says "No response from <url> after 15s"**
+
+The browser reached the API host but got no HTTP response in time, so the
+request was aborted. The message names the URL the client actually used, so
+check that first:
+
+- A free cloud host (for example `*.onrender.com`) sleeps when idle and can take
+  about a minute to wake. Open `<base>/health` in a browser until it answers,
+  then try again.
+- `localhost` or a LAN address: the API is not running or not reachable. Start
+  it with `npm run dev` in `server/`, then open
+  `http://localhost:5000/api/health`.
+- Not the backend you meant: `EXPO_PUBLIC_API_URL` is set somewhere (`client/.env`,
+  `client/.env.local`, or your shell). It is baked in when the bundle is built,
+  so restart the dev server after changing it (`npx expo start -c`).
+
+The client also probes `GET <base>/health` for 5 seconds before it sends a login
+code, and reports the probe result instead of a bare timeout.
+
+**"Email Service Unavailable"** means the API answered but the mail send failed.
+Check the API console for `[Auth] Nodemailer OTP delivery failed: ...` and the
+`EMAIL_USER` / `EMAIL_PASS` values in `server/.env` (a 16-character Google app
+password, not the account password).
+
 ## Known limitations
 
 - Face/liveness verification is not integrated: `POST /api/profile/verify` returns `503` and no biometric data is collected.

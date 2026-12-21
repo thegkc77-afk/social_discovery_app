@@ -120,6 +120,9 @@ export interface FeedPost {
 // Upper bound on profiles hydrated for one discovery request.
 const DISCOVERY_CANDIDATE_LIMIT = 500;
 
+// Upper bound on push devices per account: every chat message fans out to all of them.
+const MAX_PUSH_TOKENS_PER_USER = 10;
+
 const DEFAULT_INTERESTS = [
   { id: 'gaming', name: 'Gaming' },
   { id: 'dancing', name: 'Dancing' },

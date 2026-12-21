@@ -1,5 +1,6 @@
 import { disconnectSocket } from './socket';
 import { API_BASE_URL, getApiBaseUrl } from '../config/api';
+import { probeBackend, backendUrlHint } from './backend';
 import { DEMO_MODE, DEMO_TOKEN } from '../config/demo';
 import { DEMO_AUTH_USER } from '../data/demoData';
 import { saveAuthTokens, saveUserCache, getAccessToken, getUserCache, clearAuthStorage } from '../utils/storage';
@@ -30,11 +31,16 @@ async function requestAuthJson<T = any>(
     throw new AuthApiError('Backend API URL is not configured. Check EXPO_PUBLIC_API_URL.', { isNetworkError: true });
   }
 
+  const url = `${baseUrl}${path}`;
+  if (typeof __DEV__ !== 'undefined' && __DEV__) {
+    console.log(`[AuthService] ${options.method || 'GET'} ${url}`);
+  }
+
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), AUTH_REQUEST_TIMEOUT_MS);
 
   try {
-    const res = await fetch(`${baseUrl}${path}`, {
+    const res = await fetch(url, {
       ...options,
       headers: {
         Accept: 'application/json',
@@ -91,13 +97,15 @@ async function requestAuthJson<T = any>(
       throw error;
     }
     if (error?.name === 'AbortError') {
-      throw new AuthApiError('Request timed out. Please check your connection to the backend server.', {
-        isNetworkError: true,
-      });
+      throw new AuthApiError(
+        `No response from ${url} after ${AUTH_REQUEST_TIMEOUT_MS / 1000}s. ${backendUrlHint(baseUrl)}`,
+        { isNetworkError: true }
+      );
     }
-    throw new AuthApiError(error?.message || 'Network error. Please check your internet connection.', {
-      isNetworkError: true,
-    });
+    throw new AuthApiError(
+      `Could not reach ${url} (${error?.message || 'network error'}). ${backendUrlHint(baseUrl)}`,
+      { isNetworkError: true }
+    );
   } finally {
     clearTimeout(timeoutId);
   }
@@ -135,6 +143,13 @@ export const sendEmailOTP = async (email: string) => {
 
   const requestPromise = (async () => {
     try {
+      // Confirm the API is answering before spending a send attempt on it. A
+      // reachable server that rejects the request still returns a real error.
+      const probe = await probeBackend();
+      if (!probe.reachable) {
+        throw new AuthApiError(probe.detail, { isNetworkError: true });
+      }
+
       const { data } = await requestAuthJson('/auth/send-email-otp', {
         method: 'POST',
         body: JSON.stringify({ email: cleanEmail }),
@@ -182,6 +197,24 @@ export const verifyEmailOTP = async (email: string, otp: string, acceptedTerms =
 };
 
 
+
+/**
+ * Exchanges a Google (Firebase) ID token for the app's own session. The server
+ * verifies the token; this only stores what comes back, exactly like the email
+ * code flow.
+ */
+export const signInWithGoogle = async (idToken: string, acceptedTerms: boolean) => {
+  const { data } = await requestAuthJson('/auth/google', {
+    method: 'POST',
+    body: JSON.stringify({ idToken, acceptedTerms }),
+  });
+  if (data?.success && data?.token) {
+    await saveAuthTokens(data.token, data.token);
+    await saveUserCache(data.user);
+    return data;
+  }
+  throw new AuthApiError(data?.message || 'Google sign-in failed');
+};
 
 export const fetchCurrentUser = async (): Promise<AuthUser | null> => {
   const token = await getAccessToken();

@@ -7,6 +7,7 @@ import { ENV } from '../config/env.js';
 import { getOnboardingProgress } from '../services/onboarding.service.js';
 import { authMiddleware, AuthenticatedRequest, generateToken } from '../middleware/auth.js';
 import { isEmailConfigured, sendEmailOtp } from '../services/email.service.js';
+import { verifyFirebaseIdToken } from '../services/firebase-token.js';
 import { TERMS_VERSION } from '../content/legal.js';
 import { WindowCounter } from '../lib/rateLimit.js';
 
@@ -254,9 +255,104 @@ const handleVerifyEmailOtp = async (req: any, res: Response) => {
   });
 };
 
+
+// Step 1 of Google sign-in: the client sends the Firebase ID token it received
+// from Google. The token is verified here, so a caller cannot claim an email by
+// sending one - only a token Google signed for this project is accepted.
+const MAX_GOOGLE_ATTEMPTS_PER_HOUR = 30;
+const googleAttempts = new WindowCounter(3600_000);
+
+const handleGoogleSignIn = async (req: any, res: Response) => {
+  const idToken = typeof req.body?.idToken === 'string' ? req.body.idToken.trim() : '';
+  const acceptedTerms = req.body?.acceptedTerms === true;
+  if (!idToken || idToken.length > 4096) {
+    return res.status(400).json({ success: false, message: 'Google sign-in token is required' });
+  }
+
+  const clientIp = req.ip || 'unknown';
+  if (googleAttempts.hits(clientIp).length >= MAX_GOOGLE_ATTEMPTS_PER_HOUR) {
+    const retryAfterSeconds = 600;
+    res.setHeader('Retry-After', String(retryAfterSeconds));
+    return res.status(429).json({
+      success: false,
+      message: 'Too many sign-in attempts. Wait a few minutes and try again.',
+      retryAfter: retryAfterSeconds,
+      retryAfterSeconds,
+    });
+  }
+  googleAttempts.add(clientIp);
+
+  let identity: Awaited<ReturnType<typeof verifyFirebaseIdToken>>;
+  try {
+    identity = await verifyFirebaseIdToken(idToken);
+  } catch (error) {
+    // The reason stays in the server log; the client gets one generic answer so
+    // a caller cannot probe which check failed.
+    console.warn('[Auth] Google sign-in rejected:', error instanceof Error ? error.message : 'unknown error');
+    return res.status(401).json({ success: false, message: 'Could not verify that Google account. Try signing in again.' });
+  }
+
+  let user = db.findUserByEmail(identity.email);
+  let isNewUser = false;
+
+  if (!user) {
+    if (!acceptedTerms) {
+      return res.status(400).json({
+        success: false,
+        code: 'TERMS_REQUIRED',
+        message: 'Accept the Terms of Service and Privacy Policy to create an account.',
+      });
+    }
+    isNewUser = true;
+    const now = new Date().toISOString();
+    const passwordHash = await bcrypt.hash(crypto.randomBytes(32).toString('hex'), 10);
+    const displayName = (identity.name || '').trim().slice(0, 40) || `Vibe_${identity.email.split('@')[0].slice(0, 12)}`;
+    user = await db.createUser({
+      id: uuidv4(),
+      name: displayName,
+      email: identity.email,
+      phone: null,
+      passwordHash,
+      dateOfBirth: null,
+      avatar: identity.picture || '',
+      photos: [],
+      interests: [],
+      intents: [],
+      isVerified: false,
+      phoneVerified: false,
+      twoFactorEnabled: false,
+      accountStatus: 'active',
+      createdAt: now,
+      updatedAt: now,
+    });
+  }
+
+  if (user.accountStatus !== 'active') {
+    return res.status(403).json({ success: false, message: 'This account is not active' });
+  }
+
+  if (acceptedTerms && user.termsVersion !== TERMS_VERSION) {
+    user = db.acceptTerms(user.id, TERMS_VERSION) ?? user;
+  }
+
+  const onboarding = getOnboardingProgress(user);
+  console.log('[Auth] Google sign-in accepted');
+  return res.json({
+    success: true,
+    token: generateToken(user.id),
+    user: sanitizeUser(user),
+    isNewUser,
+    provider: identity.provider,
+    terms: termsState(user),
+    profileComplete: onboarding.completed,
+    onboarding,
+  });
+};
+
 router.post('/send-email-otp', handleSendEmailOtp);
 router.post('/email/send', handleSendEmailOtp);
 router.post('/verify-email-otp', handleVerifyEmailOtp);
+router.post('/google', handleGoogleSignIn);
 router.post('/email/verify', handleVerifyEmailOtp);
 
 // Phone/password sign-in paths are closed.

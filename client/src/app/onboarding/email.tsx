@@ -1,12 +1,19 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { View, StyleSheet, KeyboardAvoidingView, Platform, ScrollView, Pressable, TouchableOpacity } from 'react-native';
+import { View, StyleSheet, KeyboardAvoidingView, Platform, ScrollView, Pressable, TouchableOpacity, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Text, TextInput } from '../../components/ui/AppText';
 import { useRouter } from 'expo-router';
 import { Mail, Shield, ArrowRight, CheckCircle2 } from 'lucide-react-native';
 import Button from '../../components/ui/Button';
+import GoogleMark from '../../components/ui/GoogleMark';
+import {
+  GOOGLE_SIGN_IN_SUPPORTED,
+  GOOGLE_SIGN_IN_NATIVE_MESSAGE,
+  GOOGLE_SIGN_IN_TERMS_MESSAGE,
+} from '../../config/socialAuth';
+import { requestGoogleIdToken } from '../../services/googleAuth';
 import OnboardingHeader from '../../components/onboarding/OnboardingHeader';
-import { sendEmailOTP, verifyEmailOTP, AuthApiError } from '../../services/auth';
+import { sendEmailOTP, verifyEmailOTP, signInWithGoogle, AuthApiError } from '../../services/auth';
 import { setOnboardingCompleted } from '../../utils/storage';
 import { registerPushToken } from '../../services/notifications';
 import { onboardingRoute } from '../../utils/onboarding-route';
@@ -24,6 +31,8 @@ export default function EmailOnboardingScreen() {
   const [otp, setOtp] = useState(['', '', '', '', '', '']);
   const [loading, setLoading] = useState(false);
   const [notice, setNotice] = useState<{ message: string; error: boolean } | null>(null);
+  const [googleNotice, setGoogleNotice] = useState<string | null>(null);
+  const [googleBusy, setGoogleBusy] = useState(false);
   const [resending, setResending] = useState(false);
   const [secondsLeft, setSecondsLeft] = useState(RESEND_SECONDS);
   const [isFocused, setIsFocused] = useState(false);
@@ -103,6 +112,34 @@ export default function EmailOnboardingScreen() {
     } finally {
       sendInFlightRef.current = false;
       setLoading(false);
+    }
+  };
+
+  const handleGooglePress = async () => {
+    if (googleBusy) return;
+    setGoogleNotice(null);
+    if (!GOOGLE_SIGN_IN_SUPPORTED) {
+      setGoogleNotice(GOOGLE_SIGN_IN_NATIVE_MESSAGE);
+      return;
+    }
+    if (!acceptedTerms) {
+      setGoogleNotice(GOOGLE_SIGN_IN_TERMS_MESSAGE);
+      return;
+    }
+    setGoogleBusy(true);
+    try {
+      // Google hands back a Firebase ID token; the API verifies it and issues
+      // the same session the email code flow issues.
+      const idToken = await requestGoogleIdToken();
+      const res = await signInWithGoogle(idToken, acceptedTerms);
+      if (res?.user?.email) onboarding.setEmail(res.user.email);
+      await setOnboardingCompleted(res.onboarding?.completed === true);
+      void registerPushToken();
+      router.replace(onboardingRoute(res.onboarding));
+    } catch (e: any) {
+      setGoogleNotice(e?.message || 'Google sign-in failed. Try again.');
+    } finally {
+      setGoogleBusy(false);
     }
   };
 
@@ -280,6 +317,30 @@ export default function EmailOnboardingScreen() {
                 rightIcon={<ArrowRight size={20} color="#FFFFFF" />}
                 style={[styles.submitBtn, isValidEmail && acceptedTerms ? styles.activeSubmitBtn : undefined]}
               />
+
+              <View style={styles.dividerRow}>
+                <View style={styles.dividerLine} />
+                <Text style={styles.dividerText}>or</Text>
+                <View style={styles.dividerLine} />
+              </View>
+
+              <TouchableOpacity
+                onPress={handleGooglePress}
+                activeOpacity={0.8}
+                accessibilityRole="button"
+                accessibilityLabel="Continue with Google"
+                disabled={googleBusy}
+                style={styles.googleBtn}
+              >
+                {googleBusy ? <ActivityIndicator size="small" color="#E8407F" /> : <GoogleMark size={20} />}
+                <Text style={styles.googleBtnText}>
+                  {googleBusy ? 'Connecting to Google...' : 'Continue with Google'}
+                </Text>
+              </TouchableOpacity>
+
+              {googleNotice ? (
+                <Text accessibilityLiveRegion="polite" style={styles.googleNotice}>{googleNotice}</Text>
+              ) : null}
             </>
           ) : (
             <>
@@ -478,6 +539,47 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.35,
     shadowRadius: 16,
     elevation: 6,
+  },
+  dividerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 4,
+    marginBottom: 16,
+  },
+  dividerLine: {
+    flex: 1,
+    height: 1,
+    backgroundColor: '#F7C6D8',
+  },
+  dividerText: {
+    marginHorizontal: 12,
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#B79AA8',
+  },
+  googleBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '100%',
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1.5,
+    borderColor: '#F7C6D8',
+  },
+  googleBtnText: {
+    marginLeft: 10,
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#2A1020',
+  },
+  googleNotice: {
+    marginTop: 12,
+    fontSize: 13,
+    lineHeight: 18,
+    textAlign: 'center',
+    color: '#7A6270',
   },
   skipBtn: {
     paddingVertical: 14,

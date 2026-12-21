@@ -10,6 +10,25 @@ export interface EmailSendResult {
 
 let cachedTransporter: Transporter | null = null;
 
+// A hard ceiling for one OTP mail send. The login route must answer before the
+// client gives up, so a DNS lookup or socket that never settles is reported as
+// a delivery failure instead of leaving the request hanging.
+const EMAIL_SEND_DEADLINE_MS = 9000;
+
+function withDeadline<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      const error = new Error('Email send deadline exceeded') as Error & { code?: string };
+      error.code = 'EDEADLINE';
+      reject(error);
+    }, ms);
+    promise.then(
+      value => { clearTimeout(timer); resolve(value); },
+      error => { clearTimeout(timer); reject(error); }
+    );
+  });
+}
+
 function getEmailCredentials(): { user: string; pass: string } {
   const raw = (ENV.EMAIL_PASS || ENV.SMTP_PASS || '').trim();
   return {
@@ -20,6 +39,7 @@ function getEmailCredentials(): { user: string; pass: string } {
 
 function safeSmtpFailure(error: unknown): string {
   const { code, responseCode } = (error ?? {}) as { code?: string; responseCode?: number };
+  if (code === 'EDEADLINE') return 'Gmail SMTP request timed out';
   if (code === 'EAUTH' || responseCode === 535) return 'Gmail rejected SMTP authentication (535)';
   if (code === 'ENOTFOUND' || code === 'EDNS' || code === 'EAI_AGAIN') return 'Could not resolve Gmail SMTP host';
   if (code === 'ETIMEDOUT' || code === 'ECONNECTION' || code === 'ESOCKET') return 'Could not connect to Gmail SMTP';
@@ -43,8 +63,9 @@ export function getTransporter(): Transporter | null {
 
   cachedTransporter = nodemailer.createTransport({
     service: 'gmail',
-    connectionTimeout: 10000,
-    greetingTimeout: 10000,
+    dnsTimeout: 5000,
+    connectionTimeout: 8000,
+    greetingTimeout: 8000,
     socketTimeout: 15000,
     auth: {
       user,
@@ -154,13 +175,16 @@ Security Notice: Never share this code with anyone. If you did not request this 
 </html>`;
 
   try {
-    const info = await transporter.sendMail({
-      from: fromAddress,
-      to: cleanEmail,
-      subject,
-      text: textBody,
-      html: htmlBody,
-    });
+    const info = await withDeadline(
+      transporter.sendMail({
+        from: fromAddress,
+        to: cleanEmail,
+        subject,
+        text: textBody,
+        html: htmlBody,
+      }),
+      EMAIL_SEND_DEADLINE_MS
+    );
     if (!acceptedRecipient(info, cleanEmail)) {
       return { sent: false, provider: 'gmail', reason: 'Mail server did not accept recipient' };
     }
