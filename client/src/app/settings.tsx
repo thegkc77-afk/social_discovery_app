@@ -432,7 +432,7 @@ export default function SettingsScreen() {
           <SettingRow
             icon={<MessageSquare size={18} color="#E8407F" strokeWidth={2.2} />}
             title="Contact Support"
-            onPress={() => Alert.alert('Contact Support', 'Reach our support team anytime at thegkc77@gmail.com')}
+            onPress={() => Alert.alert('Contact Support', 'Reach our support team anytime at vibematch10@gmail.com')}
           />
           <SettingRow
             icon={<AlertTriangle size={18} color="#E8407F" strokeWidth={2.2} />}
@@ -440,7 +440,7 @@ export default function SettingsScreen() {
             onPress={() =>
               Alert.alert(
                 'Report a Problem',
-                'Please email bug details to thegkc77@gmail.com and we will investigate immediately.'
+                'Please email bug details to vibematch10@gmail.com and we will investigate immediately.'
               )
             }
           />
