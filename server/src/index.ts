@@ -71,7 +71,7 @@ app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
 });
 
 import { isSupabaseConfigured, supabase } from './db/supabase.js';
-import { isEmailConfigured, verifyEmailTransporter } from './services/email.service.js';
+import { getSenderAddress, isEmailConfigured, verifyEmailTransporter } from './services/email.service.js';
 
 server.listen(ENV.PORT, '0.0.0.0', () => {
   console.log(`🚀 VibeMatch Server running on http://0.0.0.0:${ENV.PORT}`);
@@ -79,7 +79,7 @@ server.listen(ENV.PORT, '0.0.0.0', () => {
   if (isEmailConfigured()) {
     verifyEmailTransporter().then((result) => {
       if (result.ok) {
-        console.log('✅ [EmailService] Gmail SMTP transporter verified and ready.');
+        console.log(`✅ [EmailService] Gmail SMTP transporter verified and ready. Login codes are sent as ${getSenderAddress()}.`);
       } else {
         console.warn(`⚠️  [EmailService] Gmail SMTP verification failed: ${result.error}`);
       }

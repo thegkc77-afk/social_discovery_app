@@ -79,7 +79,9 @@ sign-in and chat before considering the environment ready.
 ## Local Gmail OTP troubleshooting
 
 Set `EMAIL_USER` and `EMAIL_PASS` together in the backend's ignored
-`server/.env`, then start the backend from `server`. A value explicitly set
+`server/.env`, then start the backend from `server`. In production the mailbox
+is the VibeMatch one (`vibematch10@gmail.com`); a personal address in
+`EMAIL_USER` shows up as the sender of every login code. A value explicitly set
 in the launching shell or a higher-priority `.env.local` takes precedence.
 Use a Gmail app password, not your account password. Do not share it or put it
 in any `EXPO_PUBLIC_*` variable. Restart the backend after saving the file

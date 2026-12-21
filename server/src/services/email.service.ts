@@ -37,6 +37,27 @@ function getEmailCredentials(): { user: string; pass: string } {
   };
 }
 
+/**
+ * The From header for every mail VibeMatch sends. The address always comes from
+ * configuration: the authenticated mailbox (EMAIL_USER) unless SMTP_FROM names
+ * another one. The display name is always "VibeMatch", so a bare address in
+ * SMTP_FROM cannot ship a login code that looks like it came from a person.
+ */
+const SENDER_NAME = 'VibeMatch';
+
+export function getSenderAddress(): string {
+  const { user } = getEmailCredentials();
+  const configured = (ENV.SMTP_FROM || '').trim();
+  if (!configured) return user;
+  const bracketed = configured.match(/<([^>]+)>/);
+  const address = (bracketed ? bracketed[1] : configured).trim();
+  return address.includes('@') ? address : user;
+}
+
+export function getFromHeader(): string {
+  return `"${SENDER_NAME}" <${getSenderAddress()}>`;
+}
+
 function safeSmtpFailure(error: unknown): string {
   const { code, responseCode } = (error ?? {}) as { code?: string; responseCode?: number };
   if (code === 'EDEADLINE') return 'Gmail SMTP request timed out';
@@ -108,8 +129,7 @@ export async function sendEmailOtp(toEmail: string, otpCode: string): Promise<Em
     return { sent: false, provider: 'none', reason: 'Gmail SMTP credentials not configured' };
   }
 
-  const { user } = getEmailCredentials();
-  const fromAddress = ENV.SMTP_FROM || `"VibeMatch" <${user}>`;
+  const fromAddress = getFromHeader();
   const expiryMinutes = ENV.OTP_EXPIRY_MINUTES;
   // The code stays in the body only: a subject that carries it shows up on a
   // locked phone or a smartwatch before the person opens the email.
@@ -210,8 +230,7 @@ export async function sendWelcomeEmail(toEmail: string, displayName?: string): P
     return { sent: false, provider: 'none', reason: 'Gmail SMTP credentials not configured' };
   }
 
-  const { user } = getEmailCredentials();
-  const fromAddress = ENV.SMTP_FROM || `"VibeMatch" <${user}>`;
+  const fromAddress = getFromHeader();
   const name = displayName?.trim() || 'User';
 
   try {
@@ -241,8 +260,7 @@ export async function sendAccountDeletionEmail(toEmail: string, confirmUrl: stri
   if (!transporter) {
     return { sent: false, provider: 'none', reason: 'SMTP credentials not configured' };
   }
-  const { user } = getEmailCredentials();
-  const fromAddress = ENV.SMTP_FROM || `"VibeMatch" <${user}>`;
+  const fromAddress = getFromHeader();
   const safeUrl = escapeHtml(confirmUrl);
 
   try {

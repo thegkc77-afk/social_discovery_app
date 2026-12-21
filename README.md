@@ -106,7 +106,7 @@ cd server
 cp .env.example .env
 ```
 
-Fill in at least `JWT_SECRET` and, to receive login codes, `EMAIL_USER` / `EMAIL_PASS` (a Gmail app password). The API reads `server/.env.local`, then `server/.env`, then the same names from the working directory, and values already exported in your shell win over the files.
+Fill in at least `JWT_SECRET` and, to receive login codes, `EMAIL_USER` / `EMAIL_PASS` (a Gmail app password for the VibeMatch mailbox, `vibematch10@gmail.com`). The API reads `server/.env.local`, then `server/.env`, then the same names from the working directory, and values already exported in your shell win over the files.
 
 ### 3. Run the API
 
@@ -153,10 +153,10 @@ Run from the repository root:
 | `PORT` | no | API port, default `5000` |
 | `JWT_SECRET` | production | HS256 signing key. At least 32 bytes in production or the server refuses to start; in development a random per-process key is generated, so sessions end on restart |
 | `CLIENT_ORIGIN` | production | Comma-separated exact browser origins allowed by CORS and Socket.IO, e.g. `https://app.example.com`. Defaults to `http://localhost:8081,http://127.0.0.1:8081` outside production |
-| `EMAIL_USER` / `EMAIL_PASS` | for OTP email | Gmail SMTP account and 16-character app password |
+| `EMAIL_USER` / `EMAIL_PASS` | for OTP email | Gmail SMTP account and 16-character app password. Use the VibeMatch mailbox (`vibematch10@gmail.com`), not a personal one: this is the address users see on login codes |
 | `SMTP_HOST` / `SMTP_PORT` | no | SMTP overrides, default `smtp.gmail.com:465` |
 | `SMTP_USER` / `SMTP_PASS` | no | SMTP credentials, used when `EMAIL_USER` / `EMAIL_PASS` are unset |
-| `SMTP_FROM` | no | From header for OTP mail |
+| `SMTP_FROM` | no | From header for OTP mail. Defaults to `"VibeMatch" <EMAIL_USER>`; only the address is taken, the display name is always VibeMatch |
 | `OTP_EXPIRY_MINUTES` | no | Code lifetime, default `5` |
 | `VIBEMATCH_DB_PATH` | no | Absolute path of the SQLite file, e.g. `/var/data/vibematch.db` on a mounted volume |
 | `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` | no | Enable the optional Supabase mirror / Supabase email OTP |
