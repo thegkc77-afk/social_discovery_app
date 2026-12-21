@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#FFF1F5">
+<title>VibeMatch: Legal</title>
+<meta name="description" content="VibeMatch terms of use and privacy policy.">
+<style>
+  :root{
+    --bg:#FFF1F5; --card:#FFFFFF; --ink:#2A1020; --muted:#7A6270;
+    --pink:#E8407F; --pink-dark:#C2286A; --border:#F7C6D8; --soft:#FFE4EC;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0;min-height:100vh;background:var(--bg);color:var(--ink);
+    font:16px/1.65 ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+    display:flex;align-items:center;justify-content:center;padding:32px 20px;
+    -webkit-font-smoothing:antialiased;
+  }
+  main{width:100%;max-width:440px;text-align:center}
+  .logo{margin:0 auto 18px;display:block}
+  h1{font-size:30px;letter-spacing:-.03em;margin:0 0 6px;font-weight:800}
+  h1 em{font-style:normal;color:var(--pink)}
+  .tag{color:var(--muted);font-size:15px;margin:0 0 28px}
+  .cards{display:grid;gap:12px;text-align:left}
+  a.card{
+    display:flex;align-items:center;gap:14px;background:var(--card);border:1px solid var(--border);
+    border-radius:18px;padding:18px 20px;text-decoration:none;color:var(--ink);
+    box-shadow:0 8px 24px rgba(232,64,127,.07);transition:transform .15s ease, box-shadow .15s ease;
+  }
+  a.card:hover{transform:translateY(-1px);box-shadow:0 12px 28px rgba(232,64,127,.12)}
+  a.card:active{transform:translateY(0)}
+  .icon{width:40px;height:40px;border-radius:12px;background:var(--soft);display:flex;align-items:center;justify-content:center;flex:0 0 auto}
+  .card b{display:block;font-size:16px}
+  .card span{display:block;font-size:13.5px;color:var(--muted)}
+  .chev{margin-left:auto;color:var(--muted);font-size:20px;line-height:1}
+  footer{margin-top:26px;color:var(--muted);font-size:13px;line-height:1.9}
+  footer a{color:var(--muted)}
+</style>
+</head>
+<body>
+<main>
+  <svg class="logo" width="72" height="72" viewBox="0 0 100 100" role="img" aria-label="VibeMatch">
+    <defs>
+      <linearGradient id="vm" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stop-color="#FF8DB4"/>
+        <stop offset="1" stop-color="#D8317A"/>
+      </linearGradient>
+    </defs>
+    <rect width="100" height="100" rx="26" fill="url(#vm)"/>
+    <path d="M27 36 L50 68 L73 36" stroke="#FFFFFF" stroke-width="11" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    <circle cx="50" cy="21" r="6" fill="#FFD3E2"/>
+  </svg>
+
+  <h1>vibe<em>match</em></h1>
+  <p class="tag">Find people who match your vibe.</p>
+
+  <div class="cards">
+    <a class="card" href="./terms.html">
+      <span class="icon" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#C2286A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+          <path d="M14 2v6h6"/><path d="M8 13h8"/><path d="M8 17h5"/>
+        </svg>
+      </span>
+      <span><b>Terms of Use</b><span>The rules for using VibeMatch</span></span>
+      <span class="chev" aria-hidden="true">&rsaquo;</span>
+    </a>
+
+    <a class="card" href="./privacy.html">
+      <span class="icon" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#C2286A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+        </svg>
+      </span>
+      <span><b>Privacy Policy</b><span>What we collect, who sees it, how to delete it</span></span>
+      <span class="chev" aria-hidden="true">&rsaquo;</span>
+    </a>
+  </div>
+
+  <footer>
+    <p>VibeMatch is for adults, 18 and over.</p>
+    <p>Questions? <a href="mailto:thegkc77@gmail.com">thegkc77@gmail.com</a></p>
+  </footer>
+</main>
+</body>
+</html>
