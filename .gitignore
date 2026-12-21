@@ -30,6 +30,11 @@ yarn-error.*
 .DS_Store
 *.pem
 
+# local database files (the API writes live data here)
+server/data/*.db
+server/data/*.db-wal
+server/data/*.db-shm
+
 # local env files
 .env
 .env.*

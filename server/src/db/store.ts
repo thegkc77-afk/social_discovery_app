@@ -1078,6 +1078,18 @@ class DatabaseStore {
   // --- Push tokens and notification preferences -------------------------
   public addPushToken(userId: string, token: string, platform: string): void {
     const now = new Date().toISOString();
+    // One account should not be able to collect an unbounded list of devices:
+    // every chat message fans out to all of them.
+    const known = sqlite.prepare('SELECT 1 FROM push_tokens WHERE user_id = ? AND token = ?').get(userId, token);
+    if (!known) {
+      const row = sqlite.prepare('SELECT COUNT(*) AS total FROM push_tokens WHERE user_id = ?').get(userId) as { total: number } | undefined;
+      const total = Number(row?.total ?? 0);
+      if (total >= MAX_PUSH_TOKENS_PER_USER) {
+        sqlite.prepare(`DELETE FROM push_tokens WHERE id IN (
+          SELECT id FROM push_tokens WHERE user_id = ? ORDER BY updated_at ASC LIMIT ?
+        )`).run(userId, total - MAX_PUSH_TOKENS_PER_USER + 1);
+      }
+    }
     sqlite.prepare(`INSERT INTO push_tokens (id, user_id, token, platform, created_at, updated_at)
       VALUES (?, ?, ?, ?, ?, ?)
       ON CONFLICT(user_id, token) DO UPDATE SET platform = excluded.platform, updated_at = excluded.updated_at`)
@@ -1137,7 +1149,12 @@ class DatabaseStore {
     sqlite.exec('BEGIN IMMEDIATE');
     try {
       sqlite.prepare('DELETE FROM reports WHERE reporter_id = ? OR reported_user_id = ?').run(userId, userId);
-      if (user.email) sqlite.prepare('DELETE FROM otps WHERE phone = ?').run(user.email.trim().toLowerCase());
+      if (user.email) {
+      const email = user.email.trim().toLowerCase();
+      sqlite.prepare('DELETE FROM otps WHERE phone = ?').run(email);
+      // Pending deletion requests keep the address itself, so they go too.
+      sqlite.prepare('DELETE FROM deletion_requests WHERE email = ?').run(email);
+    }
       const result = sqlite.prepare('DELETE FROM users WHERE id = ?').run(userId);
       sqlite.exec('COMMIT');
       return result.changes > 0;
