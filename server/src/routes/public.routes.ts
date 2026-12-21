@@ -1,5 +1,7 @@
 import { Router, Request, Response } from 'express';
 import crypto from 'node:crypto';
+import { ENV } from '../config/env.js';
+import { WindowCounter } from '../lib/rateLimit.js';
 import { db } from '../db/store.js';
 import { isEmailConfigured, sendAccountDeletionEmail } from '../services/email.service.js';
 import {
@@ -16,8 +18,22 @@ import {
 const router = Router();
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const requestLog = new Map<string, number[]>();
+const requests = new WindowCounter(3_600_000, 5_000);
 const MAX_REQUESTS_PER_HOUR = 5;
+
+/**
+ * Base URL for links sent by email. It comes from configuration, never from the
+ * request's Host header, so a forged header cannot redirect a token to another
+ * domain. PUBLIC_BASE_URL wins; otherwise the first configured client origin is
+ * used, which is the same origin the runbook deploys the web app and API on.
+ */
+function publicBaseUrl(req: Request): string {
+  if (ENV.PUBLIC_BASE_URL) return ENV.PUBLIC_BASE_URL;
+  const configured = ENV.CLIENT_ORIGIN.split(',').map((origin) => origin.trim())
+    .filter((origin) => origin && origin !== '*');
+  if (configured.length) return configured[0].replace(/\/+$/, '');
+  return `${req.protocol}://${req.get('host')}`;
+}
 
 function escapeHtml(value: string): string {
   return value
@@ -101,17 +117,14 @@ router.post('/delete-account', async (req: Request, res: Response) => {
   const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
 
   const ip = req.ip || 'unknown';
-  const now = Date.now();
-  const hits = (requestLog.get(ip) ?? []).filter((time) => now - time < 3_600_000);
-  if (hits.length >= MAX_REQUESTS_PER_HOUR) {
+  if (requests.hits(ip).length >= MAX_REQUESTS_PER_HOUR) {
     res.status(429).type('html').send(layout('Too many requests', `
       <div class="card"><h1>Too many requests</h1>
       <p>Please wait an hour before requesting another deletion link, or write to
       <a href="mailto:${escapeHtml(CONTACT_EMAIL)}">${escapeHtml(CONTACT_EMAIL)}</a>.</p></div>`));
     return;
   }
-  hits.push(now);
-  requestLog.set(ip, hits);
+  requests.add(ip);
 
   if (!EMAIL_RE.test(email) || email.length > 254) {
     res.status(400).type('html').send(layout('Check the email address', `
@@ -134,9 +147,7 @@ router.post('/delete-account', async (req: Request, res: Response) => {
   const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
   db.createDeletionRequest(email, tokenHash, reason, 60);
 
-  const forwarded = String(req.headers['x-forwarded-proto'] ?? '').split(',')[0].trim();
-  const scheme = forwarded || req.protocol;
-  const link = `${scheme}://${req.get('host')}/delete-account/confirm?token=${token}`;
+  const link = `${publicBaseUrl(req)}/delete-account/confirm?token=${token}`;
 
   const delivery = await sendAccountDeletionEmail(email, link);
   if (!delivery.sent) {

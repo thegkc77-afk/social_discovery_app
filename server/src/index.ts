@@ -21,6 +21,11 @@ import publicRoutes from './routes/public.routes.js';
 const app = express();
 const server = http.createServer(app);
 
+// Behind a proxy every request arrives from the proxy's address. Trusting it
+// (one hop by default in deployment) is what makes req.ip the caller's address;
+// leave TRUST_PROXY unset when the API is reachable directly.
+if (ENV.TRUST_PROXY) app.set('trust proxy', ENV.TRUST_PROXY);
+
 app.use(
   cors({
     origin: (origin, done) => done(null, allowsBrowserOrigin(origin, ENV.CLIENT_ORIGIN)),
