@@ -16,5 +16,6 @@
       "source": "/(.*)",
       "destination": "/api/index.mjs"
     }
-  ]
+  ],
+  "outputDirectory": "public"
 }
