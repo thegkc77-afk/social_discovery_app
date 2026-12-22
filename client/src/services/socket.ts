@@ -1,7 +1,7 @@
 import { io, Socket } from 'socket.io-client';
 import { DEMO_MODE } from '../config/demo';
 import { getAccessToken, clearAuthStorage } from '../utils/storage';
-import { getSocketBaseUrl } from '../config/api';
+import { getApiBaseUrl, getSocketBaseUrl } from '../config/api';
 
 let socketInstance: Socket | null = null;
 let socketToken: string | null = null;
@@ -67,4 +67,131 @@ export const disconnectSocket = (): void => {
     socketInstance.disconnect();
     socketInstance = null;
   }
+};
+
+/**
+ * Chat over plain HTTP.
+ *
+ * A serverless deployment cannot hold a Socket.IO connection open, so the chat
+ * screen uses these endpoints instead: POST to send, GET with ?afterSeq= to
+ * poll. Membership, blocks and the idempotent clientMessageId all stay on the
+ * server, so the conversation rules are identical either way.
+ */
+
+export interface HttpChatMessage {
+  id: string;
+  matchId?: string;
+  senderId: string;
+  content: string;
+  createdAt: string;
+  clientMessageId?: string;
+  deliveredAt?: string;
+  seq?: number;
+}
+
+export interface HttpMeetupInvite {
+  id: string;
+  matchId: string;
+  proposedBy: string;
+  recipientId: string;
+  place: string;
+  date: string;
+  time: string;
+  note?: string;
+  status: 'PENDING' | 'ACCEPTED' | 'DECLINED' | 'CANCELLED';
+  createdAt: string;
+}
+
+/** Poll cadence while a chat screen is open. */
+export const CHAT_POLL_INTERVAL_MS = 4000;
+
+export class ChatHttpError extends Error {
+  status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'ChatHttpError';
+    this.status = status;
+  }
+}
+
+interface ChatPayload {
+  success?: boolean;
+  message?: string;
+  data?: unknown;
+  cursor?: number;
+  meetups?: HttpMeetupInvite[];
+}
+
+async function chatRequest(method: 'GET' | 'POST', path: string, body?: unknown): Promise<ChatPayload> {
+  const token = await getAccessToken();
+  if (!token) throw new ChatHttpError('Sign in again to open this conversation.', 401);
+
+  const response = await fetch(`${getApiBaseUrl()}${path}`, {
+    method,
+    headers: {
+      Authorization: `Bearer ${token}`,
+      ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  }).catch(() => {
+    throw new ChatHttpError('Could not reach VibeMatch. Check your connection.', 0);
+  });
+
+  const payload = (await response.json().catch(() => null)) as ChatPayload | null;
+  if (!response.ok || !payload?.success) {
+    throw new ChatHttpError(payload?.message || 'Could not reach this conversation.', response.status);
+  }
+  return payload;
+}
+
+/** Full history for a conversation, plus the cursor to poll from. */
+export const fetchChatHistory = async (matchId: string, limit = 100) => {
+  const payload = await chatRequest(
+    'GET',
+    `/matches/${encodeURIComponent(matchId)}/messages?page=1&limit=${limit}`
+  );
+  const messages = Array.isArray(payload.data) ? (payload.data as HttpChatMessage[]) : [];
+  return {
+    messages,
+    meetups: Array.isArray(payload.meetups) ? payload.meetups : [],
+    cursor: Number(payload.cursor) || (messages.length ? Number(messages[messages.length - 1].seq) || 0 : 0),
+  };
+};
+
+/** Only what arrived after the cursor the client last saw. */
+export const fetchChatUpdates = async (matchId: string, afterSeq: number, limit = 100) => {
+  const from = Number.isFinite(afterSeq) && afterSeq > 0 ? Math.floor(afterSeq) : 0;
+  const payload = await chatRequest(
+    'GET',
+    `/matches/${encodeURIComponent(matchId)}/messages?afterSeq=${from}&limit=${limit}`
+  );
+  return {
+    messages: Array.isArray(payload.data) ? (payload.data as HttpChatMessage[]) : [],
+    meetups: Array.isArray(payload.meetups) ? payload.meetups : [],
+    cursor: Number(payload.cursor ?? from) || 0,
+  };
+};
+
+/** Send one message. A repeated clientMessageId returns the stored message. */
+export const sendChatMessage = async (
+  matchId: string,
+  content: string,
+  clientMessageId: string
+): Promise<HttpChatMessage> => {
+  const payload = await chatRequest('POST', `/matches/${encodeURIComponent(matchId)}/messages`, {
+    content,
+    clientMessageId,
+  });
+  const stored = payload.data as HttpChatMessage | undefined;
+  if (!stored?.id) throw new ChatHttpError('Could not send that message.', 0);
+  return stored;
+};
+
+/** Existing active match with this user, or a new one. */
+export const startConversation = async (userId: string): Promise<string> => {
+  const payload = await chatRequest('POST', `/matches/with/${encodeURIComponent(userId)}`);
+  const matchId = (payload.data as { matchId?: string } | undefined)?.matchId;
+  if (!matchId) throw new ChatHttpError('Could not open this conversation.', 0);
+  return matchId;
 };

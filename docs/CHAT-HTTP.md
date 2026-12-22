@@ -36,9 +36,26 @@ A stored message notifies the recipient through Expo push (`newMatches` for the
 first message in a match, `newMessages` after that), honouring the switches in
 `/api/notifications/prefs`. A retried send does not notify twice.
 
-## What the app still needs
+## Starting a conversation
 
-`client/src/services/socket.ts` and `client/src/app/chats/[id].tsx` still use
-Socket.IO. To run chat on Vercel they need to fall back to these endpoints when
-the socket is not connected. On a long-lived host (Render, local) the socket
-path still works unchanged.
+```
+POST /api/matches/with/:userId   -> { success, data: { matchId } }
+```
+
+A direct chat opened from discovery has no match yet. The socket path used to
+create one inside the first send; over HTTP the app asks for the match first and
+gets the existing active match back if the pair already has one. 403 means the
+two users cannot chat right now (not nearby, blocked, or not onboarded).
+
+## What the app uses
+
+`client/src/app/chats/[id].tsx` loads history with `GET .../messages`, sends
+with `POST .../messages`, and polls `GET .../messages?afterSeq=` every 4 seconds
+while the screen is open (`client/src/services/socket.ts` holds the transport).
+Both a poll and the initial history carry `meetups`, so a proposal sent while
+the screen is open appears without reopening it.
+
+Delivery receipts (`delivered_at`) are only written by the socket path, so on
+Vercel an outgoing message stays at "sent" instead of moving to "delivered".
+Reading a conversation does not currently mark the other side's messages
+delivered.

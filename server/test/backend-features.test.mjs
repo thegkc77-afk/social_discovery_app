@@ -95,6 +95,22 @@ check('the new cursor moved forward', fresh.json.cursor > cursor, `cursor=${fres
 const badPoll = await call('GET', `/api/matches/${match.id}/messages?afterSeq=-5`, aliceToken);
 check('a bad cursor is rejected', badPoll.status === 400);
 
+check('a poll also carries the meetups', Array.isArray(fresh.json?.meetups), `meetups=${typeof fresh.json?.meetups}`);
+
+// --- starting a conversation over HTTP ------------------------------------
+// Without a socket the app has no way to create a match on its first message,
+// so it asks for one first and gets the existing match back if there is one.
+const dave = await makeUser('Dave', 'dave@example.com', 25.6005, 85.1005);
+const daveToken = generateToken(dave);
+const started = await call('POST', `/api/matches/with/${dave}`, aliceToken);
+check('POST /matches/with starts a conversation', started.status === 200 && typeof started.json?.data?.matchId === 'string', `status=${started.status} body=${JSON.stringify(started.json).slice(0, 160)}`);
+const startedAgain = await call('POST', `/api/matches/with/${dave}`, aliceToken);
+check('starting it twice reuses the match', startedAgain.json?.data?.matchId === started.json?.data?.matchId, `status=${startedAgain.status}`);
+const selfStart = await call('POST', `/api/matches/with/${alice}`, aliceToken);
+check('you cannot start a conversation with yourself', selfStart.status === 400, `status=${selfStart.status}`);
+const daveSend = await call('POST', `/api/matches/${started.json?.data?.matchId}/messages`, daveToken, { content: 'hi from dave' });
+check('the new conversation can be posted to', daveSend.status === 201, `status=${daveSend.status}`);
+
 const emptySend = await call('POST', `/api/matches/${match.id}/messages`, aliceToken, { content: '   ' });
 check('an empty message is rejected', emptySend.status === 400);
 

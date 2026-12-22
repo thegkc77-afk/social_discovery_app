@@ -59,6 +59,25 @@ router.get('/', async (req: AuthenticatedRequest, res: Response) => {
   });
 });
 
+/**
+ * Start or resume a direct conversation over HTTP. The socket path created a
+ * match inside the first send; without a socket the app needs an id to post to,
+ * so this returns the existing active match or creates one. `createMatch` is
+ * already idempotent for an active pair.
+ */
+router.post('/with/:userId', async (req: AuthenticatedRequest, res: Response) => {
+  if (!req.user) return res.status(401).json({ success: false, message: 'Authentication required' });
+  const peerId = String(req.params.userId || '').trim();
+  if (!peerId || peerId === req.user.id) {
+    return res.status(400).json({ success: false, message: 'Pick someone else to chat with.' });
+  }
+  if (!(await db.canStartConversation(req.user.id, peerId))) {
+    return res.status(403).json({ success: false, message: 'This conversation is not available right now.' });
+  }
+  const match = await db.createMatch(req.user.id, peerId, 'General');
+  return res.json({ success: true, data: { matchId: match.id } });
+});
+
 router.get('/blocked-users', async (req: AuthenticatedRequest, res: Response) => {
   return res.json({ success: true, data: await db.getBlockedUsers(req.user!.id) });
 });
@@ -94,7 +113,9 @@ router.get('/:id/messages', async (req: AuthenticatedRequest, res: Response) => 
     }
     const fresh = await db.getMessagesAfter(matchId, afterSeq, limit);
     const cursor = fresh.length ? Number(fresh[fresh.length - 1].seq) : afterSeq;
-    return res.json({ success: true, data: fresh, cursor });
+    // Meetups travel with every poll too: a proposal sent while the screen is
+    // open has no socket to arrive on, and the client de-duplicates by id.
+    return res.json({ success: true, data: fresh, cursor, meetups: await db.getMeetProposalsForMatch(matchId) });
   }
 
   const messages = await db.getMessagesForMatch(matchId, limit);
