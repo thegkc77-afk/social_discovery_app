@@ -72,6 +72,17 @@ export function createApp() {
   app.use('/api/reports', authMiddleware, requireCompleteOnboarding, reportsRoutes);
   app.use('/api/notifications', authMiddleware, notificationsRoutes);
 
+  // The root path is a human landing point, not an API route: answer it so a
+  // browser sees what this service is instead of a bare 404.
+  app.get('/', (_req: Request, res: Response) => {
+    res.json({
+      service: 'VibeMatch API',
+      status: 'ok',
+      health: '/api/health',
+      source: 'https://github.com/thegkc77-afk/social_discovery_app',
+    });
+  });
+
   // Public pages: terms, privacy and account deletion. These must stay
   // reachable without a session so a locked-out user can still delete data.
   app.use('/', publicRoutes);
