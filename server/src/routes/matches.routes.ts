@@ -3,6 +3,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { db } from '../db/store.js';
 import { notifyUser } from '../socket/index.js';
 import { authMiddleware, AuthenticatedRequest } from '../middleware/auth.js';
+import { notifyPush } from '../services/push.service.js';
 
 const router = Router();
 router.use(authMiddleware);
@@ -76,8 +77,65 @@ router.get('/:id/messages', async (req: AuthenticatedRequest, res: Response) => 
   if (!(await requirePeer(req, res))) return;
   const limit = Math.max(1, Math.min(100, Number.parseInt(String(req.query.limit), 10) || 50));
 
+  // Polling: `?afterSeq=` returns only what arrived after the client's cursor,
+  // oldest first. A serverless deployment has no socket to hold open, so this
+  // is how a chat screen stays current.
+  if (req.query.afterSeq !== undefined) {
+    const afterSeq = Number.parseInt(String(req.query.afterSeq), 10);
+    if (!Number.isFinite(afterSeq) || afterSeq < 0) {
+      return res.status(400).json({ success: false, message: 'afterSeq must be a non-negative number.' });
+    }
+    const fresh = await db.getMessagesAfter(matchId, afterSeq, limit);
+    const cursor = fresh.length ? Number(fresh[fresh.length - 1].seq) : afterSeq;
+    return res.json({ success: true, data: fresh, cursor });
+  }
+
   const messages = await db.getMessagesForMatch(matchId, limit);
-  return res.json({ success: true, data: messages, meetups: await db.getMeetProposalsForMatch(matchId) });
+  const cursor = messages.length ? Number(messages[messages.length - 1].seq) : 0;
+  return res.json({ success: true, data: messages, cursor, meetups: await db.getMeetProposalsForMatch(matchId) });
+});
+
+/**
+ * Send a message over HTTP. The socket path stays for hosts that keep a
+ * connection open; this is the path that works on Vercel.
+ */
+router.post('/:id/messages', async (req: AuthenticatedRequest, res: Response) => {
+  if (!req.user) return res.status(401).json({ success: false, message: 'Authentication required' });
+  const matchId = req.params.id as string;
+  const peerId = await requirePeer(req, res);
+  if (!peerId) return;
+
+  const { content, clientMessageId } = (req.body ?? {}) as { content?: unknown; clientMessageId?: unknown };
+  if (typeof content !== 'string' || !content.trim() || content.length > 2000) {
+    return res.status(400).json({ success: false, message: 'Enter a message of up to 2,000 characters.' });
+  }
+  if (clientMessageId !== undefined &&
+      (typeof clientMessageId !== 'string' || !/^[a-zA-Z0-9_-]{8,100}$/.test(clientMessageId))) {
+    return res.status(400).json({ success: false, message: 'Invalid client message reference.' });
+  }
+
+  // Only a message this call actually stored notifies: a retried send returns
+  // the existing row and must not push twice.
+  const before = await db.countMessages(matchId);
+  const message = await db.createMessage(
+    matchId,
+    req.user.id,
+    content.trim(),
+    typeof clientMessageId === 'string' ? clientMessageId : undefined
+  );
+  const after = await db.countMessages(matchId);
+
+  if (after > before) {
+    const isFirstMessage = before === 0;
+    const senderName = req.user.name?.trim() || 'Someone nearby';
+    notifyPush(peerId, isFirstMessage ? 'newMatches' : 'newMessages', {
+      title: isFirstMessage ? 'New match on VibeMatch' : senderName,
+      body: isFirstMessage ? `${senderName} started a chat with you` : content.trim().slice(0, 140),
+      data: { type: 'chat', matchId },
+    });
+  }
+
+  return res.status(201).json({ success: true, data: message });
 });
 
 router.patch('/:id/end', async (req: AuthenticatedRequest, res: Response) => {

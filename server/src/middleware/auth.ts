@@ -8,14 +8,18 @@ export interface AuthenticatedRequest extends Request {
 }
 
 export async function resolveUserFromToken(token: string): Promise<User | null> {
+  let payload: { userId?: string; is2FA?: boolean };
   try {
-    const payload = jwt.verify(token, ENV.JWT_SECRET, { algorithms: ['HS256'] }) as { userId?: string; is2FA?: boolean };
-    if (!payload.userId || payload.is2FA) return null;
-    const user = await db.findUserById(payload.userId);
-    return user && user.accountStatus === 'active' ? user : null;
+    payload = jwt.verify(token, ENV.JWT_SECRET, { algorithms: ['HS256'] }) as { userId?: string; is2FA?: boolean };
   } catch {
+    // A bad or expired token is the caller's problem: 401.
     return null;
   }
+  if (!payload.userId || payload.is2FA) return null;
+  // The lookup runs outside the try so a database failure surfaces as a 500
+  // instead of masquerading as an invalid session.
+  const user = await db.findUserById(payload.userId);
+  return user && user.accountStatus === 'active' ? user : null;
 }
 
 export async function getOptionalAuthUser(req: Request): Promise<User | null> {
@@ -30,13 +34,16 @@ export async function authMiddleware(req: AuthenticatedRequest, res: Response, n
     return res.status(401).json({ success: false, message: 'Authentication required' });
   }
 
-  const user = await resolveUserFromToken(header.split(' ')[1]);
-  if (!user) {
-    return res.status(401).json({ success: false, message: 'Invalid or expired token' });
+  try {
+    const user = await resolveUserFromToken(header.split(' ')[1]);
+    if (!user) {
+      return res.status(401).json({ success: false, message: 'Invalid or expired token' });
+    }
+    req.user = user;
+    next();
+  } catch (error) {
+    next(error);
   }
-
-  req.user = user;
-  next();
 }
 
 export async function verifySocketToken(token: string): Promise<User | null> {

@@ -80,6 +80,8 @@ export interface Message {
   createdAt: string;
   clientMessageId?: string;
   deliveredAt?: string;
+  /** Monotonic per-database cursor used for polling new messages. */
+  seq?: number;
 }
 
 export interface MeetProposal {
@@ -758,7 +760,20 @@ class DatabaseStore {
       createdAt: row.created_at,
       clientMessageId: row.client_message_id ?? undefined,
       deliveredAt: row.delivered_at ?? undefined,
+      seq: row.seq === undefined || row.seq === null ? undefined : Number(row.seq),
     };
+  }
+
+  /**
+   * Messages newer than `afterSeq`, oldest first. HTTP polling uses this so a
+   * client that was offline still receives everything it missed.
+   */
+  public async getMessagesAfter(matchId: string, afterSeq: number, limit = 100): Promise<Message[]> {
+    const rows = await all<any>(
+      'SELECT * FROM messages WHERE match_id = ? AND seq > ? ORDER BY seq ASC LIMIT ?',
+      [matchId, Math.max(0, Math.trunc(afterSeq)), limit]
+    );
+    return rows.map((row) => this.mapMessage(row));
   }
 
   public async countMessages(matchId: string): Promise<number> {
