@@ -735,12 +735,17 @@ class DatabaseStore {
     }
     const id = uuidv4();
     const now = new Date().toISOString();
-    await run(
-      'INSERT INTO messages (id, match_id, sender_id, content, created_at, client_message_id) VALUES (?, ?, ?, ?, ?, ?)',
+    const inserted = await one<{ seq: string | number }>(
+      'INSERT INTO messages (id, match_id, sender_id, content, created_at, client_message_id) VALUES (?, ?, ?, ?, ?, ?) RETURNING seq',
       [id, matchId, senderId, content, now, clientMessageId ?? null]
     );
 
-    return { id, matchId, senderId, content, createdAt: now, clientMessageId };
+    // The cursor goes back with the send so the client can poll from here
+    // without a second round trip.
+    return {
+      id, matchId, senderId, content, createdAt: now, clientMessageId,
+      seq: inserted ? Number(inserted.seq) : undefined,
+    };
   }
 
   public async getMessagesForMatch(matchId: string, limit = 50): Promise<Message[]> {
