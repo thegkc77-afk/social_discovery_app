@@ -102,3 +102,8 @@ export function createApp() {
 
   return app;
 }
+
+// Vercel's Node builder also treats a file named app.ts as a server entry and
+// requires a default export; exporting the app keeps that entry working and
+// gives the function a single shared instance.
+export default createApp();

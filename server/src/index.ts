@@ -1,11 +1,10 @@
 import http from 'http';
 import { ENV } from './config/env.js';
-import { createApp } from './app.js';
+import app from './app.js';
 import { initSocketIO } from './socket/index.js';
 import { ensureSchema } from './db/schema.js';
 import { getSenderAddress, isEmailConfigured, verifyEmailTransporter } from './services/email.service.js';
 
-const app = createApp();
 const server = http.createServer(app);
 
 // Long-lived host (local dev, a container): Socket.IO needs a real HTTP server,
