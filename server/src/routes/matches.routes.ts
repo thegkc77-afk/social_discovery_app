@@ -4,8 +4,15 @@ import { db } from '../db/store.js';
 import { notifyUser } from '../socket/index.js';
 import { authMiddleware, AuthenticatedRequest } from '../middleware/auth.js';
 import { notifyPush } from '../services/push.service.js';
+import { WindowCounter } from '../lib/rateLimit.js';
 
 const router = Router();
+
+// HTTP sending needs its own ceiling: a socket connection was implicitly one
+// client, an HTTP endpoint is not. 40 messages a minute per account is far
+// above human pace and still bounded.
+const sends = new WindowCounter(60_000, 20_000);
+const MAX_SENDS_PER_MINUTE = 40;
 router.use(authMiddleware);
 
 async function requirePeer(req: AuthenticatedRequest, res: Response): Promise<string | null> {
@@ -104,6 +111,12 @@ router.post('/:id/messages', async (req: AuthenticatedRequest, res: Response) =>
   const matchId = req.params.id as string;
   const peerId = await requirePeer(req, res);
   if (!peerId) return;
+
+  const recent = sends.add(req.user.id);
+  if (recent.length > MAX_SENDS_PER_MINUTE) {
+    res.set('Retry-After', '60');
+    return res.status(429).json({ success: false, message: 'You are sending messages too quickly. Try again in a minute.' });
+  }
 
   const { content, clientMessageId } = (req.body ?? {}) as { content?: unknown; clientMessageId?: unknown };
   if (typeof content !== 'string' || !content.trim() || content.length > 2000) {
