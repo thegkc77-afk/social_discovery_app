@@ -3,17 +3,17 @@ import { db } from '../db/store.js';
 
 const router = Router();
 
-router.get('/interests', (_req: Request, res: Response) => {
+router.get('/interests', async (_req: Request, res: Response) => {
   return res.json({
     success: true,
-    data: db.getInterests(),
+    data: await db.getInterests(),
   });
 });
 
-router.get('/intents', (_req: Request, res: Response) => {
+router.get('/intents', async (_req: Request, res: Response) => {
   return res.json({
     success: true,
-    data: db.getIntents(),
+    data: await db.getIntents(),
   });
 });
 

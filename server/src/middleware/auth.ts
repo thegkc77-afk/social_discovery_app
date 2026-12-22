@@ -7,30 +7,30 @@ export interface AuthenticatedRequest extends Request {
   user?: User;
 }
 
-export function resolveUserFromToken(token: string): User | null {
+export async function resolveUserFromToken(token: string): Promise<User | null> {
   try {
     const payload = jwt.verify(token, ENV.JWT_SECRET, { algorithms: ['HS256'] }) as { userId?: string; is2FA?: boolean };
     if (!payload.userId || payload.is2FA) return null;
-    const user = db.findUserById(payload.userId);
+    const user = await db.findUserById(payload.userId);
     return user && user.accountStatus === 'active' ? user : null;
   } catch {
     return null;
   }
 }
 
-export function getOptionalAuthUser(req: Request): User | null {
+export async function getOptionalAuthUser(req: Request): Promise<User | null> {
   const header = req.headers.authorization;
   if (!header || !header.startsWith('Bearer ')) return null;
   return resolveUserFromToken(header.split(' ')[1]);
 }
 
-export function authMiddleware(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+export async function authMiddleware(req: AuthenticatedRequest, res: Response, next: NextFunction) {
   const header = req.headers.authorization;
   if (!header || !header.startsWith('Bearer ')) {
     return res.status(401).json({ success: false, message: 'Authentication required' });
   }
 
-  const user = resolveUserFromToken(header.split(' ')[1]);
+  const user = await resolveUserFromToken(header.split(' ')[1]);
   if (!user) {
     return res.status(401).json({ success: false, message: 'Invalid or expired token' });
   }
@@ -39,7 +39,7 @@ export function authMiddleware(req: AuthenticatedRequest, res: Response, next: N
   next();
 }
 
-export function verifySocketToken(token: string): User | null {
+export async function verifySocketToken(token: string): Promise<User | null> {
   return resolveUserFromToken(token);
 }
 

@@ -2,12 +2,11 @@ import { isProfilePhotoRef } from './profilePhotoRefs.js';
 import { v4 as uuidv4 } from 'uuid';
 import crypto from 'crypto';
 import { ENV } from '../config/env.js';
-import { sqlite } from './sqlite.js';
-import { getAge, isAdult } from '../services/eligibility.js';
+import { all, one, run, tx } from './pg.js';
+import { getAge } from '../services/eligibility.js';
 import { getOnboardingProgress } from '../services/onboarding-progress.js';
 import { DISCOVERY_INTENTS, normalizeIntent } from '../services/intents.js';
 import { DEFAULT_RADIUS, distanceKm, freshCoordinates, type LocationSource } from '../services/geo.js';
-import { supabase, isSupabaseConfigured } from './supabase.js';
 
 function hashOtpCode(target: string, otp: string): string {
   return crypto.createHash('sha256').update(`${target.trim().toLowerCase()}:${otp.trim()}`).digest('hex');
@@ -134,6 +133,8 @@ const DEFAULT_INTERESTS = [
   { id: 'gym_fitness', name: 'Gym & Fitness' },
 ];
 
+const placeholders = (count: number) => Array.from({ length: count }, () => '?').join(', ');
+
 class DatabaseStore {
   public getInterests() {
     return DEFAULT_INTERESTS;
@@ -143,40 +144,42 @@ class DatabaseStore {
     return DISCOVERY_INTENTS;
   }
 
-  public createOtp(target: string, otp: string, expiryMinutes = ENV.OTP_EXPIRY_MINUTES): { id: string; expiresAt: string } {
+  public async createOtp(target: string, otp: string, expiryMinutes = ENV.OTP_EXPIRY_MINUTES): Promise<{ id: string; expiresAt: string }> {
     const cleanTarget = target.trim().toLowerCase();
     const id = uuidv4();
     const now = new Date();
     const expiresAt = new Date(now.getTime() + expiryMinutes * 60 * 1000).toISOString();
     const otpHash = hashOtpCode(cleanTarget, otp);
 
-    sqlite.prepare('DELETE FROM otps WHERE phone = ?').run(cleanTarget);
-    sqlite
-      .prepare('INSERT INTO otps (id, phone, otp, expires_at, verified, attempts, created_at) VALUES (?, ?, ?, ?, 0, 0, ?)')
-      .run(id, cleanTarget, otpHash, expiresAt, now.toISOString());
+    await run('DELETE FROM otps WHERE phone = ?', [cleanTarget]);
+    await run(
+      'INSERT INTO otps (id, phone, otp, expires_at, verified, attempts, created_at) VALUES (?, ?, ?, ?, 0, 0, ?)',
+      [id, cleanTarget, otpHash, expiresAt, now.toISOString()]
+    );
 
     return { id, expiresAt };
   }
 
-  public deleteOtp(target: string): void {
+  public async deleteOtp(target: string): Promise<void> {
     const cleanTarget = target.trim().toLowerCase();
-    sqlite.prepare('DELETE FROM otps WHERE phone = ?').run(cleanTarget);
+    await run('DELETE FROM otps WHERE phone = ?', [cleanTarget]);
   }
 
-  public verifyOtpDetailed(
+  public async verifyOtpDetailed(
     target: string,
     inputOtp: string,
     maxAttempts = 5
-  ): { valid: boolean; reason?: 'not_found' | 'expired' | 'max_attempts' | 'invalid' } {
+  ): Promise<{ valid: boolean; reason?: 'not_found' | 'expired' | 'max_attempts' | 'invalid' }> {
     const cleanTarget = target.trim().toLowerCase();
-    const row = sqlite
-      .prepare('SELECT * FROM otps WHERE phone = ? AND verified = 0 ORDER BY created_at DESC LIMIT 1')
-      .get(cleanTarget) as any;
+    const row = await one<any>(
+      'SELECT * FROM otps WHERE phone = ? AND verified = 0 ORDER BY created_at DESC LIMIT 1',
+      [cleanTarget]
+    );
 
     if (!row) return { valid: false, reason: 'not_found' };
 
     if (new Date(row.expires_at).getTime() < Date.now()) {
-      sqlite.prepare('DELETE FROM otps WHERE id = ?').run(row.id);
+      await run('DELETE FROM otps WHERE id = ?', [row.id]);
       return { valid: false, reason: 'expired' };
     }
 
@@ -187,118 +190,92 @@ class DatabaseStore {
 
     const expectedHash = hashOtpCode(cleanTarget, inputOtp);
     const matches =
-      row.otp.length === expectedHash.length &&
+      String(row.otp).length === expectedHash.length &&
       crypto.timingSafeEqual(Buffer.from(row.otp, 'utf8'), Buffer.from(expectedHash, 'utf8'));
 
     if (!matches) {
-      sqlite.prepare('UPDATE otps SET attempts = COALESCE(attempts, 0) + 1 WHERE id = ?').run(row.id);
+      await run('UPDATE otps SET attempts = COALESCE(attempts, 0) + 1 WHERE id = ?', [row.id]);
       if (attempts + 1 >= maxAttempts) {
         return { valid: false, reason: 'max_attempts' };
       }
       return { valid: false, reason: 'invalid' };
     }
 
-    sqlite.prepare('UPDATE otps SET verified = 1 WHERE id = ?').run(row.id);
+    await run('UPDATE otps SET verified = 1 WHERE id = ?', [row.id]);
     return { valid: true };
   }
 
   public async createUser(user: User): Promise<User> {
-    const stmt = sqlite.prepare(`
-      INSERT INTO users (
+    await run(
+      `INSERT INTO users (
         id, name, email, phone, password_hash, date_of_birth, gender, bio,
         occupation, education, relationship_goal, avatar, is_verified, account_status,
         two_factor_enabled, phone_verified, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `);
-
-    stmt.run(
-      user.id,
-      user.name,
-      user.email || null,
-      user.phone || null,
-      user.passwordHash,
-      user.dateOfBirth || null,
-      user.gender || '',
-      user.bio || '',
-      user.occupation || '',
-      user.education || '',
-      user.relationshipGoal || '',
-      user.avatar || '',
-      0,
-      user.accountStatus || 'active',
-      user.twoFactorEnabled ? 1 : 0,
-      user.phoneVerified ? 1 : 0,
-      user.createdAt,
-      user.updatedAt
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        user.id,
+        user.name,
+        user.email || null,
+        user.phone || null,
+        user.passwordHash,
+        user.dateOfBirth || null,
+        user.gender || '',
+        user.bio || '',
+        user.occupation || '',
+        user.education || '',
+        user.relationshipGoal || '',
+        user.avatar || '',
+        0,
+        user.accountStatus || 'active',
+        user.twoFactorEnabled ? 1 : 0,
+        user.phoneVerified ? 1 : 0,
+        user.createdAt,
+        user.updatedAt,
+      ]
     );
 
     if (user.photos && user.photos.length > 0) {
-      this.setUserPhotos(user.id, user.photos);
+      await this.setUserPhotos(user.id, user.photos);
     }
     if (user.interests && user.interests.length > 0) {
-      this.setUserInterests(user.id, user.interests);
+      await this.setUserInterests(user.id, user.interests);
     }
     if (user.intents && user.intents.length > 0) {
-      this.setUserIntents(user.id, user.intents);
+      await this.setUserIntents(user.id, user.intents);
     }
     if (user.location) {
-      this.setUserLocation(user.id, user.location.name, user.location.latitude, user.location.longitude);
-    }
-
-    if (isSupabaseConfigured() && supabase) {
-      try {
-        await supabase.from('profiles').upsert({
-          id: user.id,
-          display_name: user.name,
-          phone: user.phone || null,
-          email: user.email || null,
-          date_of_birth: user.dateOfBirth || null,
-          gender: user.gender || '',
-          bio: user.bio || '',
-          occupation: user.occupation || '',
-          education: user.education || '',
-          relationship_goal: user.relationshipGoal || '',
-          avatar_path: user.avatar || '',
-          account_status: user.accountStatus || 'active',
-          two_factor_enabled: Boolean(user.twoFactorEnabled),
-          phone_verified: Boolean(user.phoneVerified),
-        });
-      } catch (e) {
-        console.warn('[Supabase Sync Warning]', e);
-      }
+      await this.setUserLocation(user.id, user.location.name, user.location.latitude, user.location.longitude);
     }
 
     return user;
   }
 
-  public findUserById(id: string): User | undefined {
-    const row = sqlite.prepare('SELECT * FROM users WHERE id = ?').get(id) as any;
+  public async findUserById(id: string): Promise<User | undefined> {
+    const row = await one<any>('SELECT * FROM users WHERE id = ?', [id]);
     if (!row) return undefined;
     return this.hydrateUser(row);
   }
 
-  public findUserByEmail(email: string): User | undefined {
-    const row = sqlite.prepare('SELECT * FROM users WHERE LOWER(email) = LOWER(?)').get(email) as any;
+  public async findUserByEmail(email: string): Promise<User | undefined> {
+    const row = await one<any>('SELECT * FROM users WHERE LOWER(email) = LOWER(?)', [email]);
     if (!row) return undefined;
     return this.hydrateUser(row);
   }
 
-  private hydrateUser(row: any): User {
+  private async hydrateUser(row: any): Promise<User> {
     const photos = (
-      sqlite
-        .prepare('SELECT url FROM profile_photos WHERE user_id = ? ORDER BY display_order ASC')
-        .all(row.id) as any[]
+      await all<any>('SELECT url FROM profile_photos WHERE user_id = ? ORDER BY display_order ASC', [row.id])
     ).map((p) => p.url).filter(isProfilePhotoRef);
 
     const interests = (
-      sqlite.prepare('SELECT interest FROM user_interests WHERE user_id = ?').all(row.id) as any[]
+      await all<any>('SELECT interest FROM user_interests WHERE user_id = ?', [row.id])
     ).map((i) => i.interest);
 
     const intents = (
-      sqlite.prepare('SELECT intent FROM user_intents WHERE user_id = ?').all(row.id) as any[]
+      await all<any>('SELECT intent FROM user_intents WHERE user_id = ?', [row.id])
     ).map((i) => normalizeIntent(i.intent)).filter((i): i is string => Boolean(i));
 
-    const loc = sqlite.prepare('SELECT * FROM user_locations WHERE user_id = ?').get(row.id) as any;
+    const loc = await one<any>('SELECT * FROM user_locations WHERE user_id = ?', [row.id]);
 
     return this.mapUserRow(row, photos, interests, intents, loc);
   }
@@ -349,42 +326,37 @@ class DatabaseStore {
    * four per user. List endpoints use this so the work per request stays flat
    * as the user table grows.
    */
-  private hydrateUsers(rows: any[]): User[] {
+  private async hydrateUsers(rows: any[]): Promise<User[]> {
     if (!rows.length) return [];
     const ids = rows.map((row) => String(row.id));
-    const placeholders = ids.map(() => '?').join(', ');
+    const marks = placeholders(ids.length);
     const photos = new Map<string, string[]>();
     const interests = new Map<string, string[]>();
     const intents = new Map<string, string[]>();
     const locations = new Map<string, any>();
 
-    for (const photo of sqlite
-      .prepare(`SELECT user_id, url FROM profile_photos WHERE user_id IN (${placeholders}) ORDER BY display_order ASC`)
-      .all(...ids) as any[]) {
+    for (const photo of await all<any>(
+      `SELECT user_id, url FROM profile_photos WHERE user_id IN (${marks}) ORDER BY display_order ASC`,
+      ids
+    )) {
       if (!isProfilePhotoRef(photo.url)) continue;
       const list = photos.get(photo.user_id) ?? [];
       list.push(photo.url);
       photos.set(photo.user_id, list);
     }
-    for (const item of sqlite
-      .prepare(`SELECT user_id, interest FROM user_interests WHERE user_id IN (${placeholders})`)
-      .all(...ids) as any[]) {
+    for (const item of await all<any>(`SELECT user_id, interest FROM user_interests WHERE user_id IN (${marks})`, ids)) {
       const list = interests.get(item.user_id) ?? [];
       list.push(item.interest);
       interests.set(item.user_id, list);
     }
-    for (const item of sqlite
-      .prepare(`SELECT user_id, intent FROM user_intents WHERE user_id IN (${placeholders})`)
-      .all(...ids) as any[]) {
+    for (const item of await all<any>(`SELECT user_id, intent FROM user_intents WHERE user_id IN (${marks})`, ids)) {
       const normalized = normalizeIntent(item.intent);
       if (!normalized) continue;
       const list = intents.get(item.user_id) ?? [];
       list.push(normalized);
       intents.set(item.user_id, list);
     }
-    for (const location of sqlite
-      .prepare(`SELECT * FROM user_locations WHERE user_id IN (${placeholders})`)
-      .all(...ids) as any[]) {
+    for (const location of await all<any>(`SELECT * FROM user_locations WHERE user_id IN (${marks})`, ids)) {
       locations.set(location.user_id, location);
     }
 
@@ -397,22 +369,20 @@ class DatabaseStore {
     ));
   }
 
-  public updateUser(id: string, updates: Partial<User>): User | null {
-    const existing = this.findUserById(id);
+  public async updateUser(id: string, updates: Partial<User>): Promise<User | null> {
+    const existing = await this.findUserById(id);
     if (!existing) return null;
 
     const updated = { ...existing, ...updates, isVerified: existing.isVerified, verificationStatus: existing.verificationStatus, updatedAt: new Date().toISOString() };
 
-    sqlite
-      .prepare(`
-      UPDATE users SET
+    await run(
+      `UPDATE users SET
         name = ?, email = ?, phone = ?, date_of_birth = ?, gender = ?,
         bio = ?, occupation = ?, education = ?, relationship_goal = ?,
         avatar = ?, account_status = ?, two_factor_enabled = ?,
         phone_verified = ?, updated_at = ?
-      WHERE id = ?
-    `)
-      .run(
+      WHERE id = ?`,
+      [
         updated.name,
         updated.email || null,
         updated.phone || null,
@@ -427,105 +397,88 @@ class DatabaseStore {
         updated.twoFactorEnabled ? 1 : 0,
         updated.phoneVerified ? 1 : 0,
         updated.updatedAt,
-        id
-      );
+        id,
+      ]
+    );
 
     if (updates.photos !== undefined) {
-      this.setUserPhotos(id, updates.photos);
+      await this.setUserPhotos(id, updates.photos);
     }
     if (updates.interests !== undefined) {
-      this.setUserInterests(id, updates.interests);
+      await this.setUserInterests(id, updates.interests);
     }
     if (updates.intents !== undefined) {
-      this.setUserIntents(id, updates.intents);
+      await this.setUserIntents(id, updates.intents);
     }
     if (updates.location) {
-      this.setUserLocation(id, updates.location.name, updates.location.latitude, updates.location.longitude);
+      await this.setUserLocation(id, updates.location.name, updates.location.latitude, updates.location.longitude);
     }
 
-    if (isSupabaseConfigured() && supabase) {
-      supabase
-        .from('profiles')
-        .update({
-          display_name: updated.name,
-          phone: updated.phone || null,
-          email: updated.email || null,
-          date_of_birth: updated.dateOfBirth,
-          gender: updated.gender,
-          bio: updated.bio,
-          occupation: updated.occupation,
-          education: updated.education,
-          relationship_goal: updated.relationshipGoal,
-          avatar_path: updated.avatar,
-          two_factor_enabled: updated.twoFactorEnabled,
-          phone_verified: updated.phoneVerified,
-          updated_at: updated.updatedAt,
-        })
-        .eq('id', id)
-        .then(() => {});
-    }
-
-    return this.findUserById(id) || null;
+    return (await this.findUserById(id)) || null;
   }
 
-  public setUserPhotos(userId: string, photoUrls: string[]) {
-    sqlite.prepare('DELETE FROM profile_photos WHERE user_id = ?').run(userId);
-    const stmt = sqlite.prepare(
-      'INSERT INTO profile_photos (id, user_id, url, display_order, created_at) VALUES (?, ?, ?, ?, ?)'
-    );
+  public async markOnboardingFinished(userId: string, stamp: string): Promise<void> {
+    await run('UPDATE users SET onboarding_finished_at = COALESCE(onboarding_finished_at, ?) WHERE id = ?', [stamp, userId]);
+  }
+
+  public async setUserPhotos(userId: string, photoUrls: string[]): Promise<void> {
     const now = new Date().toISOString();
-    photoUrls.forEach((url, idx) => {
-      stmt.run(uuidv4(), userId, url, idx, now);
-    });
-
-    if (photoUrls.length > 0) {
-      sqlite.prepare('UPDATE users SET avatar = ? WHERE id = ?').run(photoUrls[0], userId);
-    }
-
-    if (isSupabaseConfigured() && supabase) {
-      supabase.from('profile_photos').delete().eq('user_id', userId).then(() => {
-        const records = photoUrls.map((url, idx) => ({
-          user_id: userId,
-          storage_path: url,
-          display_order: idx,
-          is_primary: idx === 0,
-        }));
-        if (records.length > 0 && supabase) supabase.from('profile_photos').insert(records);
-      });
-    }
-  }
-
-  public setUserInterests(userId: string, interests: string[]) {
-    sqlite.prepare('DELETE FROM user_interests WHERE user_id = ?').run(userId);
-    const stmt = sqlite.prepare('INSERT INTO user_interests (user_id, interest) VALUES (?, ?)');
-    interests.forEach((item) => {
-      stmt.run(userId, item);
+    await tx(async (q) => {
+      await run('DELETE FROM profile_photos WHERE user_id = ?', [userId], q);
+      for (const [idx, url] of photoUrls.entries()) {
+        await run(
+          'INSERT INTO profile_photos (id, user_id, url, display_order, created_at) VALUES (?, ?, ?, ?, ?)',
+          [uuidv4(), userId, url, idx, now],
+          q
+        );
+      }
+      if (photoUrls.length > 0) {
+        await run('UPDATE users SET avatar = ? WHERE id = ?', [photoUrls[0], userId], q);
+      }
     });
   }
 
-  public setUserIntents(userId: string, intents: string[]) {
-    sqlite.prepare('DELETE FROM user_intents WHERE user_id = ?').run(userId);
-    const stmt = sqlite.prepare('INSERT INTO user_intents (user_id, intent) VALUES (?, ?)');
-    intents.forEach((item) => {
-      stmt.run(userId, item);
+  public async setUserInterests(userId: string, interests: string[]): Promise<void> {
+    await tx(async (q) => {
+      await run('DELETE FROM user_interests WHERE user_id = ?', [userId], q);
+      for (const item of interests) {
+        await run('INSERT INTO user_interests (user_id, interest) VALUES (?, ?)', [userId, item], q);
+      }
     });
   }
 
-  public setUserLocation(userId: string, name: string, lat?: number, lng?: number, source: LocationSource = 'manual') {
-    sqlite.prepare('INSERT INTO user_locations (user_id, name, latitude, longitude, updated_at, source) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET name=excluded.name, latitude=excluded.latitude, longitude=excluded.longitude, updated_at=excluded.updated_at, source=excluded.source')
-      .run(userId, name, lat ?? null, lng ?? null, new Date().toISOString(), source);
-    this.cancelTalkNowSession(userId);
+  public async setUserIntents(userId: string, intents: string[]): Promise<void> {
+    await tx(async (q) => {
+      await run('DELETE FROM user_intents WHERE user_id = ?', [userId], q);
+      for (const item of intents) {
+        await run('INSERT INTO user_intents (user_id, intent) VALUES (?, ?)', [userId, item], q);
+      }
+    });
   }
 
-  public clearUserLocation(userId: string) {
-    sqlite.prepare('DELETE FROM user_locations WHERE user_id = ?').run(userId);
-    this.cancelTalkNowSession(userId);
+  public async setUserLocation(userId: string, name: string, lat?: number, lng?: number, source: LocationSource = 'manual'): Promise<void> {
+    await run(
+      `INSERT INTO user_locations (user_id, name, latitude, longitude, updated_at, source)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(user_id) DO UPDATE SET name = excluded.name, latitude = excluded.latitude,
+         longitude = excluded.longitude, updated_at = excluded.updated_at, source = excluded.source`,
+      [userId, name, lat ?? null, lng ?? null, new Date().toISOString(), source]
+    );
+    await this.cancelTalkNowSession(userId);
   }
 
-  public setDiscoveryPreferences(userId: string, profileVisible?: boolean, radius?: number) {
-    sqlite.prepare('UPDATE users SET profile_visible=COALESCE(?, profile_visible), discovery_radius_km=COALESCE(?, discovery_radius_km) WHERE id=?')
-      .run(profileVisible === undefined ? null : Number(profileVisible), radius ?? null, userId);
-    if (profileVisible === false) this.cancelTalkNowSession(userId);
+  public async clearUserLocation(userId: string): Promise<void> {
+    await run('DELETE FROM user_locations WHERE user_id = ?', [userId]);
+    await this.cancelTalkNowSession(userId);
+  }
+
+  public async setDiscoveryPreferences(userId: string, profileVisible?: boolean, radius?: number): Promise<User | undefined> {
+    await run(
+      `UPDATE users SET profile_visible = COALESCE(?::int, profile_visible),
+        discovery_radius_km = COALESCE(?::int, discovery_radius_km) WHERE id = ?`,
+      [profileVisible === undefined ? null : Number(profileVisible), radius ?? null, userId]
+    );
+    if (profileVisible === false) await this.cancelTalkNowSession(userId);
     return this.findUserById(userId);
   }
 
@@ -533,7 +486,7 @@ class DatabaseStore {
    * Discovery candidates, most recently updated first and bounded so a single
    * request can never hydrate the whole user table.
    */
-  public getActiveUsersForDiscovery(excludeId?: string, limit = DISCOVERY_CANDIDATE_LIMIT): User[] {
+  public async getActiveUsersForDiscovery(excludeId?: string, limit = DISCOVERY_CANDIDATE_LIMIT): Promise<User[]> {
     let query = "SELECT * FROM users WHERE account_status = 'active' AND profile_visible = 1";
     const params: any[] = [];
     if (excludeId) {
@@ -546,39 +499,36 @@ class DatabaseStore {
     }
     query += ' ORDER BY updated_at DESC LIMIT ?';
     params.push(Math.max(1, Math.min(limit, DISCOVERY_CANDIDATE_LIMIT)));
-    const rows = sqlite.prepare(query).all(...params) as any[];
-    return this.hydrateUsers(rows).filter((user) => getOnboardingProgress(user).completed);
+    const rows = await all<any>(query, params);
+    return (await this.hydrateUsers(rows)).filter((user) => getOnboardingProgress(user).completed);
   }
 
-  public getAllActiveUsers(excludeId?: string): User[] {
+  public getAllActiveUsers(excludeId?: string): Promise<User[]> {
     return this.getActiveUsersForDiscovery(excludeId);
   }
 
   /** Active Talk Now topics for a page of users, resolved in one query. */
-  public getActiveTalkNowTopics(userIds: string[]): Map<string, string> {
+  public async getActiveTalkNowTopics(userIds: string[]): Promise<Map<string, string>> {
     const topics = new Map<string, string>();
     if (!userIds.length) return topics;
-    const placeholders = userIds.map(() => '?').join(', ');
-    const rows = sqlite.prepare(`
-      SELECT user_id, topic FROM talk_now_sessions
-      WHERE status = 'searching' AND expires_at > ? AND user_id IN (${placeholders})
-      ORDER BY started_at ASC
-    `).all(new Date().toISOString(), ...userIds) as any[];
+    const marks = placeholders(userIds.length);
+    const rows = await all<any>(
+      `SELECT user_id, topic FROM talk_now_sessions
+       WHERE status = 'searching' AND expires_at > ? AND user_id IN (${marks})
+       ORDER BY started_at ASC`,
+      [new Date().toISOString(), ...userIds]
+    );
     for (const row of rows) if (!topics.has(row.user_id)) topics.set(row.user_id, row.topic);
     return topics;
   }
 
-  public createTalkNowSession(session: TalkNowSession): TalkNowSession {
-    sqlite
-      .prepare("UPDATE talk_now_sessions SET status = 'cancelled' WHERE user_id = ? AND status = 'searching'")
-      .run(session.userId);
+  public async createTalkNowSession(session: TalkNowSession): Promise<TalkNowSession> {
+    await run("UPDATE talk_now_sessions SET status = 'cancelled' WHERE user_id = ? AND status = 'searching'", [session.userId]);
 
-    sqlite
-      .prepare(`
-      INSERT INTO talk_now_sessions (id, user_id, topic, status, latitude, longitude, started_at, expires_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    `)
-      .run(
+    await run(
+      `INSERT INTO talk_now_sessions (id, user_id, topic, status, latitude, longitude, started_at, expires_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
         session.id,
         session.userId,
         session.topic,
@@ -586,32 +536,20 @@ class DatabaseStore {
         session.latitude ?? null,
         session.longitude ?? null,
         session.startedAt,
-        session.expiresAt
-      );
-
-    if (isSupabaseConfigured() && supabase) {
-      supabase.from('talk_now_sessions').insert({
-        id: session.id,
-        user_id: session.userId,
-        intent: 'General',
-        topic: session.topic,
-        status: session.status,
-        started_at: session.startedAt,
-        expires_at: session.expiresAt,
-      }).then(() => {});
-    }
+        session.expiresAt,
+      ]
+    );
 
     return session;
   }
 
-  public getActiveSession(userId: string): TalkNowSession | undefined {
-    const row = sqlite
-      .prepare(`
-      SELECT * FROM talk_now_sessions
-      WHERE user_id = ? AND status = 'searching' AND expires_at > ?
-      ORDER BY started_at DESC LIMIT 1
-    `)
-      .get(userId, new Date().toISOString()) as any;
+  public async getActiveSession(userId: string): Promise<TalkNowSession | undefined> {
+    const row = await one<any>(
+      `SELECT * FROM talk_now_sessions
+       WHERE user_id = ? AND status = 'searching' AND expires_at > ?
+       ORDER BY started_at DESC LIMIT 1`,
+      [userId, new Date().toISOString()]
+    );
 
     if (!row) return undefined;
     return {
@@ -627,42 +565,52 @@ class DatabaseStore {
     };
   }
 
-  public cancelTalkNowSession(userId: string): boolean {
-    const info = sqlite
-      .prepare("UPDATE talk_now_sessions SET status = 'cancelled' WHERE user_id = ? AND status = 'searching'")
-      .run(userId);
-    return info.changes > 0;
+  public async cancelTalkNowSession(userId: string): Promise<boolean> {
+    const changed = await run(
+      "UPDATE talk_now_sessions SET status = 'cancelled' WHERE user_id = ? AND status = 'searching'",
+      [userId]
+    );
+    return changed > 0;
   }
 
-  public findTalkNowMatch(userId: string, topic: string): { candidate: User; candidateSessionId: string; distance: number } | null {
-    const user = this.findUserById(userId);
+  public async markTalkNowSessionMatched(sessionId: string): Promise<void> {
+    await run("UPDATE talk_now_sessions SET status = 'matched', matched_at = ? WHERE id = ?", [
+      new Date().toISOString(),
+      sessionId,
+    ]);
+  }
+
+  public async findTalkNowMatch(
+    userId: string,
+    topic: string
+  ): Promise<{ candidate: User; candidateSessionId: string; distance: number } | null> {
+    const user = await this.findUserById(userId);
     const origin = freshCoordinates(user?.location);
     if (!user || !origin || !user.profileVisible || !getOnboardingProgress(user).completed) return null;
     const now = new Date().toISOString();
     const normalizedTopic = topic.toLowerCase();
 
-    const otherSessions = sqlite
-      .prepare(`
-      SELECT s.id, s.user_id, s.topic FROM talk_now_sessions s
-      JOIN users u ON s.user_id = u.id
-      WHERE s.user_id != ?
-        AND s.status = 'searching'
-        AND s.expires_at > ?
-        AND u.account_status = 'active'
-        AND u.profile_visible = 1
-        AND s.user_id NOT IN (
-          SELECT blocked_id FROM blocks WHERE blocker_id = ?
-          UNION
-          SELECT blocker_id FROM blocks WHERE blocked_id = ?
-        )
-      ORDER BY s.started_at ASC
-    `)
-      .all(userId, now, userId, userId) as any[];
+    const otherSessions = await all<any>(
+      `SELECT s.id, s.user_id, s.topic FROM talk_now_sessions s
+       JOIN users u ON s.user_id = u.id
+       WHERE s.user_id != ?
+         AND s.status = 'searching'
+         AND s.expires_at > ?
+         AND u.account_status = 'active'
+         AND u.profile_visible = 1
+         AND s.user_id NOT IN (
+           SELECT blocked_id FROM blocks WHERE blocker_id = ?
+           UNION
+           SELECT blocker_id FROM blocks WHERE blocked_id = ?
+         )
+       ORDER BY s.started_at ASC`,
+      [userId, now, userId, userId]
+    );
 
     for (const s of otherSessions) {
-      const sTopic = s.topic.toLowerCase();
+      const sTopic = String(s.topic).toLowerCase();
       if (normalizedTopic === 'general' || sTopic === 'general' || sTopic === normalizedTopic) {
-        const candidate = this.findUserById(s.user_id);
+        const candidate = await this.findUserById(s.user_id);
         const coordinates = freshCoordinates(candidate?.location);
         if (!candidate || !coordinates || !getOnboardingProgress(candidate).completed) continue;
         const distance = distanceKm(origin, coordinates);
@@ -675,15 +623,14 @@ class DatabaseStore {
     return null;
   }
 
-  public createMatch(userAId: string, userBId: string, topic: string): Match {
-    const existing = sqlite
-      .prepare(`
-      SELECT * FROM matches
-      WHERE status = 'active'
-        AND ((user_a_id = ? AND user_b_id = ?) OR (user_a_id = ? AND user_b_id = ?))
-      LIMIT 1
-    `)
-      .get(userAId, userBId, userBId, userAId) as any;
+  public async createMatch(userAId: string, userBId: string, topic: string): Promise<Match> {
+    const existing = await one<any>(
+      `SELECT * FROM matches
+       WHERE status = 'active'
+         AND ((user_a_id = ? AND user_b_id = ?) OR (user_a_id = ? AND user_b_id = ?))
+       LIMIT 1`,
+      [userAId, userBId, userBId, userAId]
+    );
 
     if (existing) {
       return {
@@ -698,38 +645,23 @@ class DatabaseStore {
 
     const id = uuidv4();
     const now = new Date().toISOString();
-    sqlite
-      .prepare('INSERT INTO matches (id, user_a_id, user_b_id, topic, status, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-      .run(id, userAId, userBId, topic, 'active', now);
-
-    if (isSupabaseConfigured() && supabase) {
-      const uA = userAId < userBId ? userAId : userBId;
-      const uB = userAId < userBId ? userBId : userAId;
-      supabase.from('matches').insert({
-        id,
-        user_a_id: uA,
-        user_b_id: uB,
-        topic,
-        status: 'active',
-        created_at: now,
-      }).then(() => {
-        if (supabase) {
-          supabase.from('conversations').insert({
-            id: uuidv4(),
-            match_id: id,
-            created_at: now,
-          }).then(() => {});
-        }
-      });
-    }
+    await run('INSERT INTO matches (id, user_a_id, user_b_id, topic, status, created_at) VALUES (?, ?, ?, ?, ?, ?)', [
+      id,
+      userAId,
+      userBId,
+      topic,
+      'active',
+      now,
+    ]);
 
     return { id, userAId, userBId, topic, status: 'active', createdAt: now };
   }
 
-  public getMatchesForUser(userId: string): Match[] {
-    const rows = sqlite
-      .prepare("SELECT * FROM matches WHERE status = 'active' AND (user_a_id = ? OR user_b_id = ?) ORDER BY created_at DESC")
-      .all(userId, userId) as any[];
+  public async getMatchesForUser(userId: string): Promise<Match[]> {
+    const rows = await all<any>(
+      "SELECT * FROM matches WHERE status = 'active' AND (user_a_id = ? OR user_b_id = ?) ORDER BY created_at DESC",
+      [userId, userId]
+    );
 
     return rows.map((r) => ({
       id: r.id,
@@ -741,8 +673,8 @@ class DatabaseStore {
     }));
   }
 
-  public findMatchById(matchId: string): Match | undefined {
-    const r = sqlite.prepare('SELECT * FROM matches WHERE id = ?').get(matchId) as any;
+  public async findMatchById(matchId: string): Promise<Match | undefined> {
+    const r = await one<any>('SELECT * FROM matches WHERE id = ?', [matchId]);
     if (!r) return undefined;
     return {
       id: r.id,
@@ -754,26 +686,29 @@ class DatabaseStore {
     };
   }
 
-  public hasBlockBetween(firstId: string, secondId: string): boolean {
-    return !!sqlite.prepare(`SELECT 1 FROM blocks
-      WHERE (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?)`)
-      .get(firstId, secondId, secondId, firstId);
+  public async hasBlockBetween(firstId: string, secondId: string): Promise<boolean> {
+    const row = await one(
+      `SELECT 1 FROM blocks
+       WHERE (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?)`,
+      [firstId, secondId, secondId, firstId]
+    );
+    return Boolean(row);
   }
 
-  public getConversationPeer(matchId: string, userId: string): string | null {
-    const match = this.findMatchById(matchId);
+  public async getConversationPeer(matchId: string, userId: string): Promise<string | null> {
+    const match = await this.findMatchById(matchId);
     if (!match || match.status !== 'active') return null;
     const peerId = match.userAId === userId ? match.userBId :
       match.userBId === userId ? match.userAId : null;
-    if (!peerId || this.hasBlockBetween(userId, peerId)) return null;
-    const peer = this.findUserById(peerId);
+    if (!peerId || await this.hasBlockBetween(userId, peerId)) return null;
+    const peer = await this.findUserById(peerId);
     return peer?.accountStatus === 'active' && getOnboardingProgress(peer).completed ? peerId : null;
   }
 
-  public canStartConversation(userId: string, peerId: string): boolean {
-    if (userId === peerId || this.hasBlockBetween(userId, peerId)) return false;
-    const user = this.findUserById(userId);
-    const peer = this.findUserById(peerId);
+  public async canStartConversation(userId: string, peerId: string): Promise<boolean> {
+    if (userId === peerId || await this.hasBlockBetween(userId, peerId)) return false;
+    const user = await this.findUserById(userId);
+    const peer = await this.findUserById(peerId);
     if (!user || !peer || peer.accountStatus !== 'active' || !peer.profileVisible ||
         !getOnboardingProgress(user).completed || !getOnboardingProgress(peer).completed) return false;
     const origin = freshCoordinates(user.location);
@@ -782,47 +717,36 @@ class DatabaseStore {
       Math.min(user.discoveryRadiusKm ?? DEFAULT_RADIUS, peer.discoveryRadiusKm ?? DEFAULT_RADIUS));
   }
 
-  public endMatch(matchId: string): boolean {
-    const info = sqlite.prepare("UPDATE matches SET status = 'ended' WHERE id = ?").run(matchId);
-    sqlite.prepare("UPDATE meet_proposals SET status = 'CANCELLED' WHERE match_id = ? AND status = 'PENDING'").run(matchId);
-    return info.changes > 0;
+  public async endMatch(matchId: string): Promise<boolean> {
+    const changed = await run("UPDATE matches SET status = 'ended' WHERE id = ?", [matchId]);
+    await run("UPDATE meet_proposals SET status = 'CANCELLED' WHERE match_id = ? AND status = 'PENDING'", [matchId]);
+    return changed > 0;
   }
 
-  public createMessage(matchId: string, senderId: string, content: string, clientMessageId?: string): Message {
+  public async createMessage(matchId: string, senderId: string, content: string, clientMessageId?: string): Promise<Message> {
     if (clientMessageId) {
-      const existing = sqlite.prepare(`SELECT * FROM messages
-        WHERE match_id = ? AND sender_id = ? AND client_message_id = ?`)
-        .get(matchId, senderId, clientMessageId);
+      const existing = await one<any>(
+        'SELECT * FROM messages WHERE match_id = ? AND sender_id = ? AND client_message_id = ?',
+        [matchId, senderId, clientMessageId]
+      );
       if (existing) return this.mapMessage(existing);
     }
     const id = uuidv4();
     const now = new Date().toISOString();
-    sqlite
-      .prepare('INSERT INTO messages (id, match_id, sender_id, content, created_at, client_message_id) VALUES (?, ?, ?, ?, ?, ?)')
-      .run(id, matchId, senderId, content, now, clientMessageId ?? null);
-
-    if (isSupabaseConfigured() && supabase) {
-      supabase.from('conversations').select('id').eq('match_id', matchId).limit(1).then(({ data }) => {
-        const conversationId = data && data[0] ? data[0].id : matchId;
-        if (supabase) {
-          supabase.from('messages').insert({
-            id,
-            conversation_id: conversationId,
-            sender_id: senderId,
-            body: content,
-            created_at: now,
-          }).then(() => {});
-        }
-      });
-    }
+    await run(
+      'INSERT INTO messages (id, match_id, sender_id, content, created_at, client_message_id) VALUES (?, ?, ?, ?, ?, ?)',
+      [id, matchId, senderId, content, now, clientMessageId ?? null]
+    );
 
     return { id, matchId, senderId, content, createdAt: now, clientMessageId };
   }
 
-  public getMessagesForMatch(matchId: string, limit = 50): Message[] {
-    return sqlite.prepare(`SELECT * FROM messages WHERE match_id = ?
-      ORDER BY created_at DESC, rowid DESC LIMIT ?`)
-      .all(matchId, limit).reverse().map((row) => this.mapMessage(row));
+  public async getMessagesForMatch(matchId: string, limit = 50): Promise<Message[]> {
+    const rows = await all<any>(
+      'SELECT * FROM messages WHERE match_id = ? ORDER BY created_at DESC, seq DESC LIMIT ?',
+      [matchId, limit]
+    );
+    return rows.reverse().map((row) => this.mapMessage(row));
   }
 
   private mapMessage(row: any): Message {
@@ -837,32 +761,35 @@ class DatabaseStore {
     };
   }
 
-  public countMessages(matchId: string): number {
-    const row = sqlite.prepare('SELECT COUNT(*) AS total FROM messages WHERE match_id = ?').get(matchId) as { total: number } | undefined;
+  public async countMessages(matchId: string): Promise<number> {
+    const row = await one<{ total: string | number }>('SELECT COUNT(*) AS total FROM messages WHERE match_id = ?', [matchId]);
     return Number(row?.total ?? 0);
   }
 
-  public getLastMessageForMatch(matchId: string): Message | undefined {
-    const row = sqlite.prepare('SELECT * FROM messages WHERE match_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1').get(matchId);
+  public async getLastMessageForMatch(matchId: string): Promise<Message | undefined> {
+    const row = await one<any>('SELECT * FROM messages WHERE match_id = ? ORDER BY created_at DESC, seq DESC LIMIT 1', [matchId]);
     return row ? this.mapMessage(row) : undefined;
   }
 
-  public markMessageDelivered(matchId: string, messageId: string, senderId: string): Message | null {
-    sqlite.prepare(`UPDATE messages SET delivered_at = ?
-      WHERE id = ? AND match_id = ? AND sender_id = ? AND delivered_at IS NULL`)
-      .run(new Date().toISOString(), messageId, matchId, senderId);
-    const row = sqlite.prepare('SELECT * FROM messages WHERE id = ? AND match_id = ? AND sender_id = ?')
-      .get(messageId, matchId, senderId);
+  public async markMessageDelivered(matchId: string, messageId: string, senderId: string): Promise<Message | null> {
+    await run(
+      `UPDATE messages SET delivered_at = ?
+       WHERE id = ? AND match_id = ? AND sender_id = ? AND delivered_at IS NULL`,
+      [new Date().toISOString(), messageId, matchId, senderId]
+    );
+    const row = await one<any>('SELECT * FROM messages WHERE id = ? AND match_id = ? AND sender_id = ?', [
+      messageId,
+      matchId,
+      senderId,
+    ]);
     return row ? this.mapMessage(row) : null;
   }
 
-  public createMeetProposal(proposal: MeetProposal): MeetProposal {
-    sqlite
-      .prepare(`
-      INSERT INTO meet_proposals (id, match_id, proposed_by, recipient_id, place, date, time, note, status, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `)
-      .run(
+  public async createMeetProposal(proposal: MeetProposal): Promise<MeetProposal> {
+    await run(
+      `INSERT INTO meet_proposals (id, match_id, proposed_by, recipient_id, place, date, time, note, status, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
         proposal.id,
         proposal.matchId,
         proposal.proposedBy,
@@ -872,15 +799,16 @@ class DatabaseStore {
         proposal.time,
         proposal.note || '',
         proposal.status || 'PENDING',
-        proposal.createdAt
-      );
+        proposal.createdAt,
+      ]
+    );
 
     return proposal;
   }
 
-  public getMeetProposalsForMatch(matchId: string): MeetProposal[] {
-    return sqlite.prepare('SELECT * FROM meet_proposals WHERE match_id = ? ORDER BY created_at DESC')
-      .all(matchId).map((row) => this.mapMeetProposal(row));
+  public async getMeetProposalsForMatch(matchId: string): Promise<MeetProposal[]> {
+    const rows = await all<any>('SELECT * FROM meet_proposals WHERE match_id = ? ORDER BY created_at DESC', [matchId]);
+    return rows.map((row) => this.mapMeetProposal(row));
   }
 
   private mapMeetProposal(row: any): MeetProposal {
@@ -891,100 +819,116 @@ class DatabaseStore {
     };
   }
 
-  public updateMeetProposal(matchId: string, proposalId: string, actorId: string, status: Exclude<MeetProposal['status'], 'PENDING'>): MeetProposal | null {
+  public async updateMeetProposal(
+    matchId: string,
+    proposalId: string,
+    actorId: string,
+    status: Exclude<MeetProposal['status'], 'PENDING'>
+  ): Promise<MeetProposal | null> {
     const ownerColumn = status === 'CANCELLED' ? 'proposed_by' : 'recipient_id';
-    const proposal = sqlite.prepare(`SELECT * FROM meet_proposals
-      WHERE id = ? AND match_id = ? AND ${ownerColumn} = ?`).get(proposalId, matchId, actorId);
+    const proposal = await one<any>(
+      `SELECT * FROM meet_proposals WHERE id = ? AND match_id = ? AND ${ownerColumn} = ?`,
+      [proposalId, matchId, actorId]
+    );
     if (!proposal) return null;
     if (proposal.status === status) return this.mapMeetProposal(proposal);
-    const updated = sqlite.prepare(`UPDATE meet_proposals SET status = ?
-      WHERE id = ? AND match_id = ? AND ${ownerColumn} = ? AND status = 'PENDING' RETURNING *`)
-      .get(status, proposalId, matchId, actorId);
+    const updated = await one<any>(
+      `UPDATE meet_proposals SET status = ?
+       WHERE id = ? AND match_id = ? AND ${ownerColumn} = ? AND status = 'PENDING' RETURNING *`,
+      [status, proposalId, matchId, actorId]
+    );
     return updated ? this.mapMeetProposal(updated) : null;
   }
 
-  public blockUser(blockerId: string, blockedId: string) {
+  public async blockUser(blockerId: string, blockedId: string): Promise<void> {
     const now = new Date().toISOString();
-    sqlite.exec('BEGIN IMMEDIATE');
-    try {
-      sqlite.prepare('INSERT OR IGNORE INTO blocks (id, blocker_id, blocked_id, created_at) VALUES (?, ?, ?, ?)')
-        .run(uuidv4(), blockerId, blockedId, now);
-      sqlite.prepare(`UPDATE matches SET status = 'ended' WHERE status = 'active'
-        AND ((user_a_id = ? AND user_b_id = ?) OR (user_a_id = ? AND user_b_id = ?))`)
-        .run(blockerId, blockedId, blockedId, blockerId);
-      sqlite.prepare(`UPDATE meet_proposals SET status = 'CANCELLED' WHERE status = 'PENDING'
-        AND ((proposed_by = ? AND recipient_id = ?) OR (proposed_by = ? AND recipient_id = ?))`)
-        .run(blockerId, blockedId, blockedId, blockerId);
-      sqlite.exec('COMMIT');
-    } catch (error) {
-      sqlite.exec('ROLLBACK');
-      throw error;
-    }
+    await tx(async (q) => {
+      await run(
+        'INSERT INTO blocks (id, blocker_id, blocked_id, created_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING',
+        [uuidv4(), blockerId, blockedId, now],
+        q
+      );
+      await run(
+        `UPDATE matches SET status = 'ended' WHERE status = 'active'
+         AND ((user_a_id = ? AND user_b_id = ?) OR (user_a_id = ? AND user_b_id = ?))`,
+        [blockerId, blockedId, blockedId, blockerId],
+        q
+      );
+      await run(
+        `UPDATE meet_proposals SET status = 'CANCELLED' WHERE status = 'PENDING'
+         AND ((proposed_by = ? AND recipient_id = ?) OR (proposed_by = ? AND recipient_id = ?))`,
+        [blockerId, blockedId, blockedId, blockerId],
+        q
+      );
+    });
   }
 
-  public unblockUser(blockerId: string, blockedId: string) {
-    sqlite.prepare('DELETE FROM blocks WHERE blocker_id = ? AND blocked_id = ?').run(blockerId, blockedId);
+  public async unblockUser(blockerId: string, blockedId: string): Promise<void> {
+    await run('DELETE FROM blocks WHERE blocker_id = ? AND blocked_id = ?', [blockerId, blockedId]);
   }
 
-  public getBlockedUsers(blockerId: string): Array<{ id: string; name: string }> {
-    return sqlite.prepare(`SELECT u.id, u.name FROM blocks b JOIN users u ON u.id = b.blocked_id
-      WHERE b.blocker_id = ? ORDER BY b.created_at DESC`).all(blockerId) as Array<{ id: string; name: string }>;
+  public async getBlockedUsers(blockerId: string): Promise<Array<{ id: string; name: string }>> {
+    return all<{ id: string; name: string }>(
+      `SELECT u.id, u.name FROM blocks b JOIN users u ON u.id = b.blocked_id
+       WHERE b.blocker_id = ? ORDER BY b.created_at DESC`,
+      [blockerId]
+    );
   }
 
-  public createPost(userId: string, caption: string, mediaUrl: string) {
+  public async createPost(userId: string, caption: string, mediaUrl: string): Promise<string> {
     const id = `post_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
     const now = new Date().toISOString();
-    sqlite.prepare('INSERT INTO posts (id, user_id, caption, media_url, likes_count, created_at) VALUES (?, ?, ?, ?, 0, ?)').run(
-      id,
-      userId,
-      caption,
-      mediaUrl,
-      now
+    await run(
+      'INSERT INTO posts (id, user_id, caption, media_url, likes_count, created_at) VALUES (?, ?, ?, ?, 0, ?)',
+      [id, userId, caption, mediaUrl, now]
     );
     return id;
   }
 
-  public postExists(postId: string): boolean {
-    return Boolean(sqlite.prepare('SELECT 1 FROM posts WHERE id = ?').get(postId));
+  public async postExists(postId: string): Promise<boolean> {
+    return Boolean(await one('SELECT 1 FROM posts WHERE id = ?', [postId]));
   }
 
-  public toggleLike(postId: string, userId: string): boolean {
-    const exists = sqlite.prepare('SELECT 1 FROM post_likes WHERE post_id = ? AND user_id = ?').get(postId, userId);
+  public async toggleLike(postId: string, userId: string): Promise<boolean> {
+    const exists = await one('SELECT 1 FROM post_likes WHERE post_id = ? AND user_id = ?', [postId, userId]);
     if (exists) {
-      sqlite.prepare('DELETE FROM post_likes WHERE post_id = ? AND user_id = ?').run(postId, userId);
-      sqlite.prepare('UPDATE posts SET likes_count = MAX(0, likes_count - 1) WHERE id = ?').run(postId);
+      await tx(async (q) => {
+        await run('DELETE FROM post_likes WHERE post_id = ? AND user_id = ?', [postId, userId], q);
+        await run('UPDATE posts SET likes_count = GREATEST(0, likes_count - 1) WHERE id = ?', [postId], q);
+      });
       return false;
-    } else {
-      sqlite.prepare('INSERT INTO post_likes (post_id, user_id) VALUES (?, ?)').run(postId, userId);
-      sqlite.prepare('UPDATE posts SET likes_count = likes_count + 1 WHERE id = ?').run(postId);
-      return true;
     }
+    await tx(async (q) => {
+      await run('INSERT INTO post_likes (post_id, user_id) VALUES (?, ?)', [postId, userId], q);
+      await run('UPDATE posts SET likes_count = likes_count + 1 WHERE id = ?', [postId], q);
+    });
+    return true;
   }
 
-  public getFeed(currentUserId?: string): FeedPost[] {
+  public async getFeed(currentUserId?: string): Promise<FeedPost[]> {
     // Posts from suspended or hidden accounts never surface, and a block hides
     // both directions, so blocking someone also removes them from the feed.
-    const rows = sqlite
-      .prepare(`SELECT p.*, u.name, u.avatar, u.date_of_birth, u.bio, u.verification_status
-        FROM posts p JOIN users u ON p.user_id = u.id
-        WHERE u.account_status = 'active' AND u.profile_visible = 1
-          AND (? IS NULL OR p.user_id NOT IN (
-            SELECT blocked_id FROM blocks WHERE blocker_id = ?
-            UNION
-            SELECT blocker_id FROM blocks WHERE blocked_id = ?
-          ))
-        ORDER BY p.created_at DESC LIMIT 30`)
-      .all(currentUserId ?? null, currentUserId ?? null, currentUserId ?? null) as any[];
+    const rows = await all<any>(
+      `SELECT p.*, u.name, u.avatar, u.date_of_birth, u.bio, u.verification_status
+       FROM posts p JOIN users u ON p.user_id = u.id
+       WHERE u.account_status = 'active' AND u.profile_visible = 1
+         AND (?::text IS NULL OR p.user_id NOT IN (
+           SELECT blocked_id FROM blocks WHERE blocker_id = ?
+           UNION
+           SELECT blocker_id FROM blocks WHERE blocked_id = ?
+         ))
+       ORDER BY p.created_at DESC LIMIT 30`,
+      [currentUserId ?? null, currentUserId ?? null, currentUserId ?? null]
+    );
 
-    return rows.map((r) => {
+    const posts: FeedPost[] = [];
+    for (const r of rows) {
       let likedByMe = false;
       if (currentUserId) {
-        likedByMe = Boolean(
-          sqlite.prepare('SELECT 1 FROM post_likes WHERE post_id = ? AND user_id = ?').get(r.id, currentUserId)
-        );
+        likedByMe = Boolean(await one('SELECT 1 FROM post_likes WHERE post_id = ? AND user_id = ?', [r.id, currentUserId]));
       }
 
-      return {
+      posts.push({
         id: r.id,
         userId: r.user_id,
         caption: r.caption,
@@ -1003,39 +947,39 @@ class DatabaseStore {
         likeCount: r.likes_count,
         commentCount: 0,
         likedByMe,
-      };
-    });
+      });
+    }
+    return posts;
   }
 
-  public createStory(userId: string, mediaUrl: string) {
+  public async createStory(userId: string, mediaUrl: string): Promise<void> {
     const id = `story_${Date.now()}`;
     const now = new Date();
     const expiresAt = new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString();
-    sqlite.prepare('INSERT INTO stories (id, user_id, media_url, expires_at, created_at) VALUES (?, ?, ?, ?, ?)').run(
+    await run('INSERT INTO stories (id, user_id, media_url, expires_at, created_at) VALUES (?, ?, ?, ?, ?)', [
       id,
       userId,
       mediaUrl,
       expiresAt,
-      now.toISOString()
-    );
+      now.toISOString(),
+    ]);
   }
 
-  public getStories(viewerId?: string) {
-    const rows = sqlite
-      .prepare(`
-      SELECT s.*, u.name, u.avatar, u.verification_status
-      FROM stories s
-      JOIN users u ON s.user_id = u.id
-      WHERE s.expires_at > ?
-        AND u.account_status = 'active' AND u.profile_visible = 1
-        AND (? IS NULL OR s.user_id NOT IN (
-          SELECT blocked_id FROM blocks WHERE blocker_id = ?
-          UNION
-          SELECT blocker_id FROM blocks WHERE blocked_id = ?
-        ))
-      ORDER BY s.created_at DESC
-    `)
-      .all(new Date().toISOString()) as any[];
+  public async getStories(viewerId?: string): Promise<any[]> {
+    const rows = await all<any>(
+      `SELECT s.*, u.name, u.avatar, u.verification_status
+       FROM stories s
+       JOIN users u ON s.user_id = u.id
+       WHERE s.expires_at > ?
+         AND u.account_status = 'active' AND u.profile_visible = 1
+         AND (?::text IS NULL OR s.user_id NOT IN (
+           SELECT blocked_id FROM blocks WHERE blocker_id = ?
+           UNION
+           SELECT blocker_id FROM blocks WHERE blocked_id = ?
+         ))
+       ORDER BY s.created_at DESC`,
+      [new Date().toISOString(), viewerId ?? null, viewerId ?? null, viewerId ?? null]
+    );
 
     const groups = new Map<string, any>();
     for (const r of rows) {
@@ -1064,77 +1008,98 @@ class DatabaseStore {
   }
 
   // --- Terms acceptance -------------------------------------------------
-  public acceptTerms(userId: string, version: string): User | null {
+  public async acceptTerms(userId: string, version: string): Promise<User | null> {
     const stamp = new Date().toISOString();
-    sqlite.prepare('UPDATE users SET terms_version = ?, terms_accepted_at = ?, updated_at = ? WHERE id = ?')
-      .run(version, stamp, stamp, userId);
-    return this.findUserById(userId) ?? null;
+    await run('UPDATE users SET terms_version = ?, terms_accepted_at = ?, updated_at = ? WHERE id = ?', [
+      version,
+      stamp,
+      stamp,
+      userId,
+    ]);
+    return (await this.findUserById(userId)) ?? null;
   }
 
   // --- Reports ----------------------------------------------------------
-  public createReport(input: {
+  public async createReport(input: {
     reporterId: string;
     reportedUserId: string;
     matchId?: string | null;
     messageId?: string | null;
     reason: string;
     details?: string;
-  }): string {
+  }): Promise<string> {
     const id = uuidv4();
-    sqlite.prepare(`INSERT INTO reports (id, reporter_id, reported_user_id, match_id, message_id, reason, details, status, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?)`)
-      .run(id, input.reporterId, input.reportedUserId, input.matchId ?? null, input.messageId ?? null,
-        input.reason, (input.details ?? '').slice(0, 1000), new Date().toISOString());
+    await run(
+      `INSERT INTO reports (id, reporter_id, reported_user_id, match_id, message_id, reason, details, status, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?)`,
+      [
+        id,
+        input.reporterId,
+        input.reportedUserId,
+        input.matchId ?? null,
+        input.messageId ?? null,
+        input.reason,
+        (input.details ?? '').slice(0, 1000),
+        new Date().toISOString(),
+      ]
+    );
     return id;
   }
 
-  public findMessageById(messageId: string): Message | undefined {
-    const row = sqlite.prepare('SELECT * FROM messages WHERE id = ?').get(messageId);
+  public async findMessageById(messageId: string): Promise<Message | undefined> {
+    const row = await one<any>('SELECT * FROM messages WHERE id = ?', [messageId]);
     return row ? this.mapMessage(row) : undefined;
   }
 
-  public getOpenReportCount(): number {
-    const row = sqlite.prepare("SELECT COUNT(*) AS total FROM reports WHERE status = 'open'").get() as { total: number } | undefined;
+  public async getOpenReportCount(): Promise<number> {
+    const row = await one<{ total: string | number }>("SELECT COUNT(*) AS total FROM reports WHERE status = 'open'");
     return Number(row?.total ?? 0);
   }
 
   // --- Push tokens and notification preferences -------------------------
-  public addPushToken(userId: string, token: string, platform: string): void {
+  public async addPushToken(userId: string, token: string, platform: string): Promise<void> {
     const now = new Date().toISOString();
     // One account should not be able to collect an unbounded list of devices:
     // every chat message fans out to all of them.
-    const known = sqlite.prepare('SELECT 1 FROM push_tokens WHERE user_id = ? AND token = ?').get(userId, token);
+    const known = await one('SELECT 1 FROM push_tokens WHERE user_id = ? AND token = ?', [userId, token]);
     if (!known) {
-      const row = sqlite.prepare('SELECT COUNT(*) AS total FROM push_tokens WHERE user_id = ?').get(userId) as { total: number } | undefined;
+      const row = await one<{ total: string | number }>('SELECT COUNT(*) AS total FROM push_tokens WHERE user_id = ?', [userId]);
       const total = Number(row?.total ?? 0);
       if (total >= MAX_PUSH_TOKENS_PER_USER) {
-        sqlite.prepare(`DELETE FROM push_tokens WHERE id IN (
-          SELECT id FROM push_tokens WHERE user_id = ? ORDER BY updated_at ASC LIMIT ?
-        )`).run(userId, total - MAX_PUSH_TOKENS_PER_USER + 1);
+        await run(
+          `DELETE FROM push_tokens WHERE id IN (
+            SELECT id FROM push_tokens WHERE user_id = ? ORDER BY updated_at ASC LIMIT ?
+          )`,
+          [userId, total - MAX_PUSH_TOKENS_PER_USER + 1]
+        );
       }
     }
-    sqlite.prepare(`INSERT INTO push_tokens (id, user_id, token, platform, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?)
-      ON CONFLICT(user_id, token) DO UPDATE SET platform = excluded.platform, updated_at = excluded.updated_at`)
-      .run(uuidv4(), userId, token, platform.slice(0, 20), now, now);
+    await run(
+      `INSERT INTO push_tokens (id, user_id, token, platform, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(user_id, token) DO UPDATE SET platform = excluded.platform, updated_at = excluded.updated_at`,
+      [uuidv4(), userId, token, platform.slice(0, 20), now, now]
+    );
   }
 
-  public removePushToken(userId: string, token: string): void {
-    sqlite.prepare('DELETE FROM push_tokens WHERE user_id = ? AND token = ?').run(userId, token);
+  public async removePushToken(userId: string, token: string): Promise<void> {
+    await run('DELETE FROM push_tokens WHERE user_id = ? AND token = ?', [userId, token]);
   }
 
-  public removePushTokenValue(token: string): void {
-    sqlite.prepare('DELETE FROM push_tokens WHERE token = ?').run(token);
+  public async removePushTokenValue(token: string): Promise<void> {
+    await run('DELETE FROM push_tokens WHERE token = ?', [token]);
   }
 
-  public getPushTokens(userId: string): string[] {
-    return (sqlite.prepare('SELECT token FROM push_tokens WHERE user_id = ?').all(userId) as { token: string }[])
-      .map((row) => row.token);
+  public async getPushTokens(userId: string): Promise<string[]> {
+    const rows = await all<{ token: string }>('SELECT token FROM push_tokens WHERE user_id = ?', [userId]);
+    return rows.map((row) => row.token);
   }
 
-  public getNotificationPrefs(userId: string): { newMatches: boolean; newMessages: boolean; talkNow: boolean } {
-    const row = sqlite.prepare('SELECT * FROM notification_prefs WHERE user_id = ?').get(userId) as
-      { new_matches: number; new_messages: number; talk_now: number } | undefined;
+  public async getNotificationPrefs(userId: string): Promise<{ newMatches: boolean; newMessages: boolean; talkNow: boolean }> {
+    const row = await one<{ new_matches: number; new_messages: number; talk_now: number }>(
+      'SELECT * FROM notification_prefs WHERE user_id = ?',
+      [userId]
+    );
     return {
       newMatches: row ? Boolean(row.new_matches) : true,
       newMessages: row ? Boolean(row.new_messages) : true,
@@ -1142,21 +1107,23 @@ class DatabaseStore {
     };
   }
 
-  public setNotificationPrefs(
+  public async setNotificationPrefs(
     userId: string,
     updates: { newMatches?: boolean; newMessages?: boolean; talkNow?: boolean }
-  ): { newMatches: boolean; newMessages: boolean; talkNow: boolean } {
-    const current = this.getNotificationPrefs(userId);
+  ): Promise<{ newMatches: boolean; newMessages: boolean; talkNow: boolean }> {
+    const current = await this.getNotificationPrefs(userId);
     const next = {
       newMatches: updates.newMatches ?? current.newMatches,
       newMessages: updates.newMessages ?? current.newMessages,
       talkNow: updates.talkNow ?? current.talkNow,
     };
-    sqlite.prepare(`INSERT INTO notification_prefs (user_id, new_matches, new_messages, talk_now, updated_at)
-      VALUES (?, ?, ?, ?, ?)
-      ON CONFLICT(user_id) DO UPDATE SET new_matches = excluded.new_matches,
-        new_messages = excluded.new_messages, talk_now = excluded.talk_now, updated_at = excluded.updated_at`)
-      .run(userId, next.newMatches ? 1 : 0, next.newMessages ? 1 : 0, next.talkNow ? 1 : 0, new Date().toISOString());
+    await run(
+      `INSERT INTO notification_prefs (user_id, new_matches, new_messages, talk_now, updated_at)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(user_id) DO UPDATE SET new_matches = excluded.new_matches,
+         new_messages = excluded.new_messages, talk_now = excluded.talk_now, updated_at = excluded.updated_at`,
+      [userId, next.newMatches ? 1 : 0, next.newMessages ? 1 : 0, next.talkNow ? 1 : 0, new Date().toISOString()]
+    );
     return next;
   }
 
@@ -1166,53 +1133,60 @@ class DatabaseStore {
    * and reports filed against the user are removed too, because they contain
    * the account identifier and the flagged content.
    */
-  public deleteAccount(userId: string): boolean {
-    const user = this.findUserById(userId);
+  public async deleteAccount(userId: string): Promise<boolean> {
+    const user = await this.findUserById(userId);
     if (!user) return false;
-    sqlite.exec('BEGIN IMMEDIATE');
-    try {
-      sqlite.prepare('DELETE FROM reports WHERE reporter_id = ? OR reported_user_id = ?').run(userId, userId);
+    return tx(async (q) => {
+      await run('DELETE FROM reports WHERE reporter_id = ? OR reported_user_id = ?', [userId, userId], q);
       if (user.email) {
-      const email = user.email.trim().toLowerCase();
-      sqlite.prepare('DELETE FROM otps WHERE phone = ?').run(email);
-      // Pending deletion requests keep the address itself, so they go too.
-      sqlite.prepare('DELETE FROM deletion_requests WHERE email = ?').run(email);
-    }
-      const result = sqlite.prepare('DELETE FROM users WHERE id = ?').run(userId);
-      sqlite.exec('COMMIT');
-      return result.changes > 0;
-    } catch (error) {
-      sqlite.exec('ROLLBACK');
-      throw error;
-    }
+        const email = user.email.trim().toLowerCase();
+        await run('DELETE FROM otps WHERE phone = ?', [email], q);
+        // Pending deletion requests keep the address itself, so they go too.
+        await run('DELETE FROM deletion_requests WHERE email = ?', [email], q);
+      }
+      const changed = await run('DELETE FROM users WHERE id = ?', [userId], q);
+      return changed > 0;
+    });
   }
 
-  public deleteAccountByEmail(email: string): boolean {
-    const user = this.findUserByEmail(email.trim().toLowerCase());
+  public async deleteAccountByEmail(email: string): Promise<boolean> {
+    const user = await this.findUserByEmail(email.trim().toLowerCase());
     if (!user) return false;
     return this.deleteAccount(user.id);
   }
 
   // --- Public deletion requests ----------------------------------------
-  public createDeletionRequest(email: string, tokenHash: string, reason: string, ttlMinutes = 60): { id: string; expiresAt: string } {
+  public async createDeletionRequest(
+    email: string,
+    tokenHash: string,
+    reason: string,
+    ttlMinutes = 60
+  ): Promise<{ id: string; expiresAt: string }> {
     const id = uuidv4();
     const now = new Date();
     const expiresAt = new Date(now.getTime() + ttlMinutes * 60_000).toISOString();
-    sqlite.prepare(`INSERT INTO deletion_requests (id, email, token_hash, reason, status, created_at, expires_at)
-      VALUES (?, ?, ?, ?, 'pending', ?, ?)`)
-      .run(id, email.trim().toLowerCase(), tokenHash, (reason ?? '').slice(0, 500), now.toISOString(), expiresAt);
+    await run(
+      `INSERT INTO deletion_requests (id, email, token_hash, reason, status, created_at, expires_at)
+       VALUES (?, ?, ?, ?, 'pending', ?, ?)`,
+      [id, email.trim().toLowerCase(), tokenHash, (reason ?? '').slice(0, 500), now.toISOString(), expiresAt]
+    );
     return { id, expiresAt };
   }
 
-  public findDeletionRequestByTokenHash(tokenHash: string):
-    { id: string; email: string; status: string; expires_at: string } | undefined {
-    return sqlite.prepare('SELECT id, email, status, expires_at FROM deletion_requests WHERE token_hash = ?')
-      .get(tokenHash) as { id: string; email: string; status: string; expires_at: string } | undefined;
+  public async findDeletionRequestByTokenHash(
+    tokenHash: string
+  ): Promise<{ id: string; email: string; status: string; expires_at: string } | undefined> {
+    return one<{ id: string; email: string; status: string; expires_at: string }>(
+      'SELECT id, email, status, expires_at FROM deletion_requests WHERE token_hash = ?',
+      [tokenHash]
+    );
   }
 
-  public confirmDeletionRequest(id: string): void {
-    sqlite.prepare("UPDATE deletion_requests SET status = 'confirmed', confirmed_at = ? WHERE id = ?")
-      .run(new Date().toISOString(), id);
+  public async confirmDeletionRequest(id: string): Promise<void> {
+    await run("UPDATE deletion_requests SET status = 'confirmed', confirmed_at = ? WHERE id = ?", [
+      new Date().toISOString(),
+      id,
+    ]);
   }
 }
 

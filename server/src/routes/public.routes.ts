@@ -76,15 +76,15 @@ const LEGAL_PAGES_BASE = (
   process.env.LEGAL_PAGES_BASE_URL || 'https://thegkc77-afk.github.io/social_discovery_app'
 ).replace(/\/+$/, '');
 
-router.get('/legal/terms', (_req: Request, res: Response) => {
+router.get('/legal/terms', async (_req: Request, res: Response) => {
   res.redirect(302, `${LEGAL_PAGES_BASE}/terms.html`);
 });
 
-router.get('/legal/privacy', (_req: Request, res: Response) => {
+router.get('/legal/privacy', async (_req: Request, res: Response) => {
   res.redirect(302, `${LEGAL_PAGES_BASE}/privacy.html`);
 });
 
-router.get('/delete-account', (_req: Request, res: Response) => {
+router.get('/delete-account', async (_req: Request, res: Response) => {
   res.type('html').send(layout('Delete your VibeMatch account', `
     <div class="card">
       <h1>Delete your VibeMatch account</h1>
@@ -135,7 +135,7 @@ router.post('/delete-account', async (req: Request, res: Response) => {
 
   const token = crypto.randomBytes(32).toString('hex');
   const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
-  db.createDeletionRequest(email, tokenHash, reason, 60);
+  await db.createDeletionRequest(email, tokenHash, reason, 60);
 
   const link = `${publicBaseUrl(req)}/delete-account/confirm?token=${token}`;
 
@@ -156,7 +156,7 @@ router.post('/delete-account', async (req: Request, res: Response) => {
     <p class="meta">Nothing has been deleted yet.</p></div>`));
 });
 
-router.get('/delete-account/confirm', (req: Request, res: Response) => {
+router.get('/delete-account/confirm', async (req: Request, res: Response) => {
   const token = typeof req.query.token === 'string' ? req.query.token : '';
   const fail = (heading: string, message: string) => res.status(400).type('html').send(layout(heading, `
     <div class="card"><h1>${escapeHtml(heading)}</h1><p>${escapeHtml(message)}</p>
@@ -165,7 +165,7 @@ router.get('/delete-account/confirm', (req: Request, res: Response) => {
   if (!/^[a-f0-9]{64}$/i.test(token)) return fail('This link is not valid', 'The deletion link is incomplete. Request a new one.');
 
   const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
-  const request = db.findDeletionRequestByTokenHash(tokenHash);
+  const request = await db.findDeletionRequestByTokenHash(tokenHash);
   if (!request) return fail('This link is not valid', 'The deletion link was not found. Request a new one.');
   if (request.status === 'confirmed') {
     res.type('html').send(layout('Already deleted', `
@@ -177,8 +177,8 @@ router.get('/delete-account/confirm', (req: Request, res: Response) => {
     return fail('This link has expired', 'Deletion links work for 60 minutes. Request a new one.');
   }
 
-  const deleted = db.deleteAccountByEmail(request.email);
-  db.confirmDeletionRequest(request.id);
+  const deleted = await db.deleteAccountByEmail(request.email);
+  await db.confirmDeletionRequest(request.id);
 
   res.type('html').send(layout('Account deleted', `
     <div class="card"><h1>Account deleted</h1>

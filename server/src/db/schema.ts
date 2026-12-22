@@ -1,0 +1,224 @@
+import { pool } from './pg.js';
+
+/**
+ * Postgres schema for VibeMatch.
+ *
+ * Timestamps stay TEXT holding ISO-8601 UTC strings: every comparison in the
+ * app is against `new Date().toISOString()`, and ISO strings sort correctly as
+ * text. Boolean-ish flags stay INTEGER, matching the values the store writes.
+ */
+const SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS users (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  email TEXT UNIQUE,
+  phone TEXT UNIQUE,
+  password_hash TEXT NOT NULL,
+  date_of_birth TEXT,
+  gender TEXT DEFAULT '',
+  bio TEXT DEFAULT '',
+  occupation TEXT DEFAULT '',
+  education TEXT DEFAULT '',
+  relationship_goal TEXT DEFAULT '',
+  avatar TEXT DEFAULT '',
+  is_verified INTEGER DEFAULT 0,
+  account_status TEXT DEFAULT 'active',
+  verification_status TEXT NOT NULL DEFAULT 'unverified'
+    CHECK (verification_status IN ('unverified', 'pending', 'verified', 'failed')),
+  two_factor_enabled INTEGER DEFAULT 0,
+  phone_verified INTEGER DEFAULT 0,
+  profile_visible INTEGER NOT NULL DEFAULT 1,
+  discovery_radius_km INTEGER NOT NULL DEFAULT 5,
+  onboarding_finished_at TEXT,
+  terms_version TEXT,
+  terms_accepted_at TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS otps (
+  id TEXT PRIMARY KEY,
+  phone TEXT NOT NULL,
+  otp TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  verified INTEGER DEFAULT 0,
+  attempts INTEGER DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS profile_photos (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  url TEXT NOT NULL,
+  display_order INTEGER DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS profile_photo_assets (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  content BYTEA NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS profile_photo_assets_owner_idx ON profile_photo_assets(user_id);
+
+CREATE TABLE IF NOT EXISTS user_interests (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  interest TEXT NOT NULL,
+  PRIMARY KEY (user_id, interest)
+);
+
+CREATE TABLE IF NOT EXISTS user_intents (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  intent TEXT NOT NULL,
+  PRIMARY KEY (user_id, intent)
+);
+
+CREATE TABLE IF NOT EXISTS user_locations (
+  user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  latitude DOUBLE PRECISION,
+  longitude DOUBLE PRECISION,
+  source TEXT NOT NULL DEFAULT 'manual',
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS talk_now_sessions (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  topic TEXT NOT NULL,
+  status TEXT DEFAULT 'searching',
+  latitude DOUBLE PRECISION,
+  longitude DOUBLE PRECISION,
+  started_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  matched_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS matches (
+  id TEXT PRIMARY KEY,
+  user_a_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  user_b_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  topic TEXT NOT NULL,
+  status TEXT DEFAULT 'active',
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS messages (
+  seq BIGSERIAL,
+  id TEXT PRIMARY KEY,
+  match_id TEXT NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
+  sender_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  content TEXT NOT NULL,
+  client_message_id TEXT,
+  delivered_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS messages_client_key
+  ON messages(match_id, sender_id, client_message_id) WHERE client_message_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS messages_match_idx ON messages(match_id, created_at DESC, seq DESC);
+
+CREATE TABLE IF NOT EXISTS meet_proposals (
+  id TEXT PRIMARY KEY,
+  match_id TEXT NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
+  proposed_by TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  recipient_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  place TEXT NOT NULL,
+  date TEXT NOT NULL,
+  time TEXT NOT NULL,
+  note TEXT DEFAULT '',
+  status TEXT DEFAULT 'PENDING',
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS blocks (
+  id TEXT PRIMARY KEY,
+  blocker_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  blocked_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL,
+  UNIQUE(blocker_id, blocked_id)
+);
+
+CREATE TABLE IF NOT EXISTS posts (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  caption TEXT,
+  media_url TEXT NOT NULL,
+  likes_count INTEGER DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS post_likes (
+  post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  PRIMARY KEY (post_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS stories (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  media_url TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS reports (
+  id TEXT PRIMARY KEY,
+  reporter_id TEXT NOT NULL,
+  reported_user_id TEXT NOT NULL,
+  match_id TEXT,
+  message_id TEXT,
+  reason TEXT NOT NULL,
+  details TEXT DEFAULT '',
+  status TEXT DEFAULT 'open',
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS reports_created_idx ON reports(created_at DESC);
+
+CREATE TABLE IF NOT EXISTS push_tokens (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  token TEXT NOT NULL,
+  platform TEXT DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE(user_id, token)
+);
+CREATE INDEX IF NOT EXISTS push_tokens_user_idx ON push_tokens(user_id);
+
+CREATE TABLE IF NOT EXISTS notification_prefs (
+  user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  new_matches INTEGER NOT NULL DEFAULT 1,
+  new_messages INTEGER NOT NULL DEFAULT 1,
+  talk_now INTEGER NOT NULL DEFAULT 1,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS deletion_requests (
+  id TEXT PRIMARY KEY,
+  email TEXT NOT NULL,
+  token_hash TEXT NOT NULL,
+  reason TEXT DEFAULT '',
+  status TEXT DEFAULT 'pending',
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  confirmed_at TEXT
+);
+CREATE INDEX IF NOT EXISTS deletion_requests_email_idx ON deletion_requests(email);
+`;
+
+let schemaReady: Promise<void> | null = null;
+
+/** Creates every table and index once per process. Safe to call on every request. */
+export function ensureSchema(): Promise<void> {
+  if (!schemaReady) {
+    schemaReady = pool
+      .query(SCHEMA_SQL)
+      .then(() => undefined)
+      .catch((error) => {
+        schemaReady = null;
+        throw error;
+      });
+  }
+  return schemaReady;
+}
