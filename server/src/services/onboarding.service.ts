@@ -1,23 +1,21 @@
 import type { NextFunction, Response } from 'express';
 import { db } from '../db/store.js';
-import { sqlite } from '../db/sqlite.js';
 import type { AuthenticatedRequest } from '../middleware/auth.js';
 import { getOnboardingProgress } from './onboarding-progress.js';
 export { getOnboardingProgress } from './onboarding-progress.js';
 
 /**
- * Required fields are checked against authoritative SQLite data. Location and
+ * Required fields are checked against authoritative database rows. Location and
  * face verification are optional; callers can finish after declining location.
  */
-export function markOnboardingComplete(userId: string) {
-  const user = db.findUserById(userId);
+export async function markOnboardingComplete(userId: string) {
+  const user = await db.findUserById(userId);
   if (!user) return null;
   const progress = getOnboardingProgress(user);
   if (progress.completed || progress.nextStep !== 'location') return progress;
   const stamp = new Date().toISOString();
-  sqlite.prepare('UPDATE users SET onboarding_finished_at = COALESCE(onboarding_finished_at, ?) WHERE id = ?')
-    .run(stamp, userId);
-  const fresh = db.findUserById(userId);
+  await db.markOnboardingFinished(userId, stamp);
+  const fresh = await db.findUserById(userId);
   return fresh ? getOnboardingProgress(fresh) : null;
 }
 

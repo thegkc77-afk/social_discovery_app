@@ -1,12 +1,20 @@
 import { Platform } from 'react-native';
 import { GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
 import { firebaseAuth } from './firebase';
-import { GOOGLE_SIGN_IN_SUPPORTED, GOOGLE_SIGN_IN_NATIVE_MESSAGE } from '../config/socialAuth';
+import {
+  GOOGLE_SIGN_IN_SUPPORTED,
+  GOOGLE_SIGN_IN_NATIVE_MESSAGE,
+  GOOGLE_WEB_CLIENT_ID,
+} from '../config/socialAuth';
 
 /**
  * Opens Google's account chooser and returns the Firebase ID token for the
  * chosen account. Nothing here creates a VibeMatch session: the token is handed
  * to the API, which verifies it before issuing one.
+ *
+ * Web uses the Firebase JS SDK's popup. Android uses the native Google sign-in
+ * (Play Services) with the project's web client ID, which is what produces a
+ * Firebase ID token for the same project the web build uses.
  */
 export class GoogleSignInError extends Error {
   constructor(message: string) {
@@ -16,8 +24,12 @@ export class GoogleSignInError extends Error {
 }
 
 export async function requestGoogleIdToken(): Promise<string> {
-  if (!GOOGLE_SIGN_IN_SUPPORTED || Platform.OS !== 'web') {
+  if (!GOOGLE_SIGN_IN_SUPPORTED) {
     throw new GoogleSignInError(GOOGLE_SIGN_IN_NATIVE_MESSAGE);
+  }
+
+  if (Platform.OS === 'android') {
+    return requestNativeGoogleIdToken();
   }
 
   const auth = firebaseAuth;
@@ -47,6 +59,58 @@ export async function requestGoogleIdToken(): Promise<string> {
     }
     if (code === 'auth/network-request-failed') {
       throw new GoogleSignInError('Could not reach Google. Check your connection and try again.');
+    }
+    throw new GoogleSignInError(error?.message || 'Google sign-in failed. Try again.');
+  }
+}
+
+/**
+ * Native path. The module is imported lazily so the web build never evaluates
+ * it, and it is configured once with the Firebase project's web client ID.
+ */
+async function requestNativeGoogleIdToken(): Promise<string> {
+  if (!GOOGLE_WEB_CLIENT_ID) {
+    throw new GoogleSignInError('Google sign-in is not configured for this build. Check the Firebase client ID.');
+  }
+
+  let GoogleSignin: any;
+  let statusCodes: any;
+  try {
+    const mod = await import('@react-native-google-signin/google-signin');
+    GoogleSignin = mod.GoogleSignin;
+    statusCodes = mod.statusCodes;
+  } catch {
+    throw new GoogleSignInError('Google sign-in is not available in this build. Install the latest APK and try again.');
+  }
+
+  try {
+    GoogleSignin.configure({
+      webClientId: GOOGLE_WEB_CLIENT_ID,
+      scopes: ['profile', 'email'],
+      offlineAccess: false,
+    });
+    await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
+
+    const response = await GoogleSignin.signIn();
+    if (response?.type !== 'success') {
+      throw new GoogleSignInError('Google sign-in was cancelled.');
+    }
+    const idToken = response.data?.idToken;
+    if (!idToken) {
+      throw new GoogleSignInError('Google did not return a sign-in token. Try again.');
+    }
+    return idToken;
+  } catch (error: any) {
+    if (error instanceof GoogleSignInError) throw error;
+    const code = typeof error?.code === 'string' ? error.code : '';
+    if (code && statusCodes && code === statusCodes.SIGN_IN_CANCELLED) {
+      throw new GoogleSignInError('Google sign-in was cancelled.');
+    }
+    if (code && statusCodes && code === statusCodes.IN_PROGRESS) {
+      throw new GoogleSignInError('Google sign-in is already in progress.');
+    }
+    if (code && statusCodes && code === statusCodes.PLAY_SERVICES_NOT_AVAILABLE) {
+      throw new GoogleSignInError('Google Play Services is missing or out of date on this phone.');
     }
     throw new GoogleSignInError(error?.message || 'Google sign-in failed. Try again.');
   }

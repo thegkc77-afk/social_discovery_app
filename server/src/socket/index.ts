@@ -11,14 +11,15 @@ const userSockets = new Map<string, Set<Socket>>();
 
 type Reply = (value: { success: boolean; code?: number; message?: string; data?: unknown }) => void;
 
-function authenticatedUser(socket: Socket) {
+async function authenticatedUser(socket: Socket) {
   const token = socket.handshake.auth?.token;
   return typeof token === 'string' ? verifySocketToken(token) : null;
 }
 
+// The handshake resolves the account once; per-event checks read that snapshot
+// instead of hitting the database on every emit.
 function sessionUser(socket: Socket) {
-  const user = authenticatedUser(socket);
-  return user && getOnboardingProgress(user).completed ? user : null;
+  return (socket.data.user as { id: string } | undefined) ?? null;
 }
 
 function reject(ack: unknown, code: number, message: string) {
@@ -44,8 +45,8 @@ export function initSocketIO(server: HTTPServer, corsOrigin: string) {
     maxHttpBufferSize: 16 * 1024,
   });
 
-  ioInstance.use((socket, next) => {
-    const user = authenticatedUser(socket);
+  ioInstance.use(async (socket, next) => {
+    const user = await authenticatedUser(socket);
     if (!user) {
       const error = new Error('Authentication required') as Error & { data?: { code: number } };
       error.data = { code: 401 };
@@ -57,6 +58,7 @@ export function initSocketIO(server: HTTPServer, corsOrigin: string) {
       return next(error);
     }
     socket.data.userId = user.id;
+    socket.data.user = user;
     next();
   });
 
@@ -66,10 +68,10 @@ export function initSocketIO(server: HTTPServer, corsOrigin: string) {
     existing.add(socket);
     userSockets.set(userId, existing);
 
-    socket.on('chat:join', (input: unknown, ack?: Reply) => {
+    socket.on('chat:join', async (input: unknown, ack?: Reply) => {
       if (sessionUser(socket)?.id !== userId) return reject(ack, 401, 'Authentication required');
       const matchId = (input as { matchId?: unknown } | null)?.matchId;
-      if (typeof matchId !== 'string' || !db.getConversationPeer(matchId, userId)) {
+      if (typeof matchId !== 'string' || !await db.getConversationPeer(matchId, userId)) {
         return reject(ack, 403, 'Conversation unavailable');
       }
       // Delivery is sent to the two currently authenticated users, not to a room
@@ -77,7 +79,7 @@ export function initSocketIO(server: HTTPServer, corsOrigin: string) {
       if (typeof ack === 'function') ack({ success: true });
     });
 
-    socket.on('chat:send_message', (input: unknown, ack?: Reply) => {
+    socket.on('chat:send_message', async (input: unknown, ack?: Reply) => {
       if (sessionUser(socket)?.id !== userId) return reject(ack, 401, 'Authentication required');
       const { matchId, receiverId, content, clientMessageId } =
         (input || {}) as { matchId?: unknown; receiverId?: unknown; content?: unknown; clientMessageId?: unknown };
@@ -91,17 +93,17 @@ export function initSocketIO(server: HTTPServer, corsOrigin: string) {
       let peerId: string | null;
       if (typeof matchId === 'string' && matchId) {
         targetMatchId = matchId;
-        peerId = db.getConversationPeer(matchId, userId);
-      } else if (typeof receiverId === 'string' && db.canStartConversation(userId, receiverId)) {
+        peerId = await db.getConversationPeer(matchId, userId);
+      } else if (typeof receiverId === 'string' && await db.canStartConversation(userId, receiverId)) {
         peerId = receiverId;
-        targetMatchId = db.createMatch(userId, receiverId, 'General').id;
+        targetMatchId = (await db.createMatch(userId, receiverId, 'General')).id;
       } else {
         return reject(ack, 403, 'Conversation unavailable');
       }
       if (!peerId) return reject(ack, 403, 'Conversation unavailable');
 
-      const messagesBefore = db.countMessages(targetMatchId);
-      const message = db.createMessage(targetMatchId, userId, content.trim(), clientMessageId as string | undefined);
+      const messagesBefore = await db.countMessages(targetMatchId);
+      const message = await db.createMessage(targetMatchId, userId, content.trim(), clientMessageId as string | undefined);
       const payload = { ...message, _id: message.id };
       if (typeof ack === 'function') ack({ success: true, data: payload });
       notifyUser(userId, 'chat:receive_message', payload);
@@ -109,9 +111,9 @@ export function initSocketIO(server: HTTPServer, corsOrigin: string) {
 
       // Only a message stored by this call notifies: a retried send returns the
       // existing row and must not push twice.
-      if (db.countMessages(targetMatchId) > messagesBefore) {
+      if (await db.countMessages(targetMatchId) > messagesBefore) {
         const isFirstMessage = messagesBefore === 0;
-        const senderName = db.findUserById(userId)?.name?.trim() || 'Someone nearby';
+        const senderName = (await db.findUserById(userId))?.name?.trim() || 'Someone nearby';
         notifyPush(peerId, isFirstMessage ? 'newMatches' : 'newMessages', {
           title: isFirstMessage ? 'New match on VibeMatch' : senderName,
           body: isFirstMessage ? `${senderName} started a chat with you` : content.trim().slice(0, 140),
@@ -120,15 +122,15 @@ export function initSocketIO(server: HTTPServer, corsOrigin: string) {
       }
     });
 
-    socket.on('chat:received', (input: unknown, ack?: Reply) => {
+    socket.on('chat:received', async (input: unknown, ack?: Reply) => {
       if (sessionUser(socket)?.id !== userId) return reject(ack, 401, 'Authentication required');
       const { matchId, messageId } = (input || {}) as { matchId?: unknown; messageId?: unknown };
       if (typeof matchId !== 'string' || typeof messageId !== 'string') {
         return reject(ack, 400, 'Invalid message reference.');
       }
-      const peerId = db.getConversationPeer(matchId, userId);
+      const peerId = await db.getConversationPeer(matchId, userId);
       if (!peerId) return reject(ack, 403, 'Conversation unavailable.');
-      const message = db.markMessageDelivered(matchId, messageId, peerId);
+      const message = await db.markMessageDelivered(matchId, messageId, peerId);
       if (!message) return reject(ack, 403, 'Message unavailable.');
       notifyUser(peerId, 'chat:delivered', message);
       if (typeof ack === 'function') ack({ success: true });
@@ -143,11 +145,11 @@ export function initSocketIO(server: HTTPServer, corsOrigin: string) {
   return ioInstance;
 }
 
-export function notifyTalkMatch(
+export async function notifyTalkMatch(
   userId: string,
   matchData: { matchId: string; userId: string; topic: string; name?: string; avatar?: string; distance?: string; verified?: boolean }
 ) {
-  if (db.getConversationPeer(matchData.matchId, userId) === matchData.userId) {
+  if (await db.getConversationPeer(matchData.matchId, userId) === matchData.userId) {
     notifyUser(userId, 'talk:matched', matchData);
   }
 }

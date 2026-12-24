@@ -117,7 +117,7 @@ router.put('/', authMiddleware, async (req: AuthenticatedRequest, res: Response)
 
     if (req.aborted || res.headersSent) return;
     try {
-      const data = replaceProfilePhotos(userId, entries);
+      const data = await replaceProfilePhotos(userId, entries);
       return res.json({ success: true, data });
     } catch (error) {
       if ((error as { status?: number }).status === 409) {
@@ -133,10 +133,10 @@ router.put('/', authMiddleware, async (req: AuthenticatedRequest, res: Response)
   }
 });
 
-router.get('/:id/content', authMiddleware, (req: AuthenticatedRequest, res: Response) => {
+router.get('/:id/content', authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
   const id = req.params.id;
   if (typeof id !== 'string' || !/^[a-f0-9-]{36}$/i.test(id)) return res.sendStatus(404);
-  const bytes = readProfilePhoto(req.user!.id, id);
+  const bytes = await readProfilePhoto(req.user!.id, id);
   if (!bytes) return res.sendStatus(404);
   res.set({
     'Cache-Control': 'private, no-store, max-age=0',

@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "675754834075",
+    "project_id": "vibematch-36fb9",
+    "storage_bucket": "vibematch-36fb9.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:675754834075:android:bb3b87cbdca38708712e3e",
+        "android_client_info": {
+          "package_name": "com.vibematch.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "675754834075-te6uu6lq0rl39ip6dbuka2a8o9472hed.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyD9aqEv7Q-3lZ72kJMs_aDX4O_0Ks-E90c"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "675754834075-te6uu6lq0rl39ip6dbuka2a8o9472hed.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

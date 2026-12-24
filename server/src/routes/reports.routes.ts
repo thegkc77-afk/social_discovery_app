@@ -15,11 +15,11 @@ export const REPORT_REASONS = [
 
 const REASON_IDS = REPORT_REASONS.map((reason) => reason.id);
 
-router.get('/reasons', (_req, res: Response) => {
+router.get('/reasons', async (_req, res: Response) => {
   return res.json({ success: true, data: REPORT_REASONS });
 });
 
-router.post('/', authMiddleware, (req: AuthenticatedRequest, res: Response) => {
+router.post('/', authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
   const reporter = req.user;
   if (!reporter) return res.status(401).json({ success: false, message: 'Authentication required' });
 
@@ -39,7 +39,7 @@ router.post('/', authMiddleware, (req: AuthenticatedRequest, res: Response) => {
   if (details !== undefined && (typeof details !== 'string' || details.length > 1000)) {
     return res.status(400).json({ success: false, message: 'Keep the details under 1,000 characters.' });
   }
-  const target = db.findUserById(targetUserId);
+  const target = await db.findUserById(targetUserId);
   if (!target) return res.status(404).json({ success: false, message: 'That profile is no longer available.' });
 
   let matchId: string | null = null;
@@ -47,8 +47,8 @@ router.post('/', authMiddleware, (req: AuthenticatedRequest, res: Response) => {
     if (typeof messageId !== 'string') {
       return res.status(400).json({ success: false, message: 'Invalid message reference.' });
     }
-    const message = db.findMessageById(messageId);
-    const match = message ? db.findMatchById(message.matchId) : undefined;
+    const message = await db.findMessageById(messageId);
+    const match = message ? await db.findMatchById(message.matchId) : undefined;
     const participant = match && (match.userAId === reporter.id || match.userBId === reporter.id);
     if (!message || !match || !participant) {
       return res.status(404).json({ success: false, message: 'That message is no longer available.' });
@@ -60,7 +60,7 @@ router.post('/', authMiddleware, (req: AuthenticatedRequest, res: Response) => {
     matchId = match.id;
   }
 
-  const reportId = db.createReport({
+  const reportId = await db.createReport({
     reporterId: reporter.id,
     reportedUserId: targetUserId,
     matchId,

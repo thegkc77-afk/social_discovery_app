@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { View, StyleSheet, FlatList, KeyboardAvoidingView, Platform, TouchableOpacity, Modal, ScrollView, Alert, Pressable } from 'react-native';
+import { View, StyleSheet, FlatList, Platform, TouchableOpacity, Modal, ScrollView, Alert, Pressable } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text, TextInput } from '../../components/ui/AppText';
 import { useRouter, useLocalSearchParams } from 'expo-router';
@@ -9,12 +9,16 @@ import { D, R, T, card, cardShadow } from '../../constants/design';
 import Avatar from '../../components/ui/Avatar';
 import Button from '../../components/ui/Button';
 import { ArrowLeft, Send, Plus, MoreVertical, MapPin, Calendar, Clock, X } from 'lucide-react-native';
-import { connectSocket } from '../../services/socket';
+import {
+  CHAT_POLL_INTERVAL_MS,
+  fetchChatHistory,
+  fetchChatUpdates,
+  sendChatMessage,
+  startConversation,
+} from '../../services/socket';
 import { type Message } from '../../types';
 import { DEMO_MODE } from '../../config/demo';
-import type { Socket } from 'socket.io-client';
 import {
-  fetchConversationMessages,
   saveMeetupInvite,
   fetchConversations,
   blockUser,
@@ -29,6 +33,7 @@ import ReportSheet from '../../components/ReportSheet';
 
 import { getUserCache } from '../../utils/storage';
 import { safeBack, useSafeHardwareBack } from '../../utils/navigation';
+import { useKeyboardHeight } from '../../hooks/use-keyboard-height';
 
 const timeLabel = (date: string) => new Date(date).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
@@ -47,6 +52,14 @@ function ChatConversation({ routeId, initialMatchId, activeTopic }: {
   const router = useRouter();
   useSafeHardwareBack(router, '/chats');
   const insets = useSafeAreaInsets();
+  const keyboardHeight = useKeyboardHeight();
+  // Edge-to-edge Android does not resize the window for the keyboard, so the
+  // composer is padded by the reported keyboard height while it is open and by
+  // the navigation-bar inset while it is closed. Either way it sits fully
+  // above whatever is at the bottom of the screen.
+  const composerBottomPad = keyboardHeight > 0
+    ? keyboardHeight + 8
+    : Math.max(insets.bottom, 12) + 8;
   const activeMatch = useRef(initialMatchId);
   const me = useRef('');
   const peer = useRef('');
@@ -56,7 +69,8 @@ function ChatConversation({ routeId, initialMatchId, activeTopic }: {
   const [messages, setMessages] = useState<Message[]>([]);
   const [inputVal, setInputVal] = useState('');
   const [chatError, setChatError] = useState('');
-  const socketRef = useRef<Socket | null>(null);
+  const cursorRef = useRef(0);
+  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const flatListRef = useRef<FlatList>(null);
   const busySends = useRef(new Set<string>());
   const [meetModalVisible, setMeetModalVisible] = useState(false);
@@ -104,44 +118,38 @@ function ChatConversation({ routeId, initialMatchId, activeTopic }: {
       status: invite.status.toLowerCase() as NonNullable<Message['inviteDetails']>['status'],
     },
   }), [mergeMessage]);
-  const markReceived = useCallback((message: ChatMessage) => {
-    if (message.matchId && message.senderId !== me.current && !message.deliveredAt && socketRef.current?.connected) {
-      socketRef.current.emit('chat:received', { matchId: message.matchId, messageId: message.id });
-    }
-  }, []);
-
   useEffect(() => {
     mounted.current = true;
     generation.current++;
     let cancelled = false;
-    let serviceSocket: Socket | null = null;
     activeMatch.current = initialMatchId;
     peer.current = '';
-    const refresh = async () => {
+    cursorRef.current = 0;
+
+    // History first, then poll from the cursor it returns. There is no socket
+    // to hold open on a serverless backend, so this is how the screen stays
+    // current: the same conversation, read every few seconds.
+    const loadHistory = async () => {
       const target = activeMatch.current;
       if (!target) return;
+      const response = await fetchChatHistory(target);
+      if (cancelled || activeMatch.current !== target) return;
+      response.messages.forEach(showMessage);
+      response.meetups.forEach(showMeetup);
+      if (response.cursor > cursorRef.current) cursorRef.current = response.cursor;
+    };
+    const poll = async () => {
+      const target = activeMatch.current;
+      if (cancelled || !target) return;
       try {
-        const response = await fetchConversationMessages(target, 1, 100);
+        const response = await fetchChatUpdates(target, cursorRef.current);
         if (cancelled || activeMatch.current !== target) return;
-        response.messages.forEach((message) => { showMessage(message); markReceived(message); });
+        if (response.cursor > cursorRef.current) cursorRef.current = response.cursor;
+        response.messages.forEach(showMessage);
         response.meetups.forEach(showMeetup);
-      } catch (error) {
-        if (!cancelled) setChatError(error instanceof Error ? error.message : 'Could not load messages.');
+      } catch {
+        // A missed poll is not a chat error; the next tick retries.
       }
-    };
-    const onConnect = () => {
-      if (activeMatch.current) serviceSocket?.emit('chat:join', { matchId: activeMatch.current });
-      void refresh();
-    };
-    const onMessage = (message: ChatMessage) => {
-      if (!message.matchId || cancelled) return;
-      if (!activeMatch.current && peer.current && message.senderId === peer.current) activeMatch.current = message.matchId;
-      if (activeMatch.current !== message.matchId) return;
-      showMessage(message);
-      markReceived(message);
-    };
-    const onMeetup = (invite: MeetupInvite) => {
-      if (!cancelled && activeMatch.current === invite.matchId) showMeetup(invite);
     };
     const init = async () => {
       const cached = await getUserCache();
@@ -162,27 +170,24 @@ function ChatConversation({ routeId, initialMatchId, activeTopic }: {
           setRecipient({ id: found.id, name: found.name, avatar: found.avatar, verified: found.verificationStatus === 'verified' });
         }
       }
-      const socket = await connectSocket();
+      try {
+        await loadHistory();
+      } catch (error) {
+        if (!cancelled) setChatError(error instanceof Error ? error.message : 'Could not load messages.');
+      }
       if (cancelled) return;
-      serviceSocket = socket;
-      socketRef.current = socket;
-      socket?.on('connect', onConnect);
-      socket?.on('chat:receive_message', onMessage);
-      socket?.on('chat:delivered', onMessage);
-      socket?.on('chat:meetup', onMeetup);
-      onConnect();
+      pollRef.current = setInterval(() => { void poll(); }, CHAT_POLL_INTERVAL_MS);
     };
     void init().catch(() => { if (!cancelled) setChatError('Could not open this conversation. Please try again.'); });
     return () => {
       cancelled = true;
       mounted.current = false;
-      serviceSocket?.off('connect', onConnect);
-      serviceSocket?.off('chat:receive_message', onMessage);
-      serviceSocket?.off('chat:delivered', onMessage);
-      serviceSocket?.off('chat:meetup', onMeetup);
-      if (socketRef.current === serviceSocket) socketRef.current = null;
+      if (pollRef.current) {
+        clearInterval(pollRef.current);
+        pollRef.current = null;
+      }
     };
-  }, [initialMatchId, routeId, markReceived, showMeetup, showMessage]);
+  }, [initialMatchId, routeId, showMeetup, showMessage]);
 
   useEffect(() => {
     const timer = setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 150);
@@ -193,31 +198,30 @@ function ChatConversation({ routeId, initialMatchId, activeTopic }: {
     const key = item.clientMessageId!;
     if (busySends.current.has(key)) return;
     setChatError('');
-    const socket = socketRef.current;
-    if (!socket?.connected) {
-      mergeMessage({ ...item, delivery: 'failed' });
-      return;
-    }
     const activeGeneration = generation.current;
     busySends.current.add(key);
     mergeMessage({ ...item, delivery: 'pending' });
-    socket.timeout(7500).emit('chat:send_message', {
-      matchId: activeMatch.current || undefined,
-      receiverId: peer.current,
-      content: item.text,
-      clientMessageId: key,
-    }, (failure: unknown, ack?: { success: boolean; data?: ChatMessage; message?: string }) => {
-      busySends.current.delete(key);
-      if (!mounted.current || generation.current !== activeGeneration) return;
-      if (failure || !ack?.success || !ack.data) {
+    void (async () => {
+      try {
+        // A direct chat opened from discovery has no match id yet; the HTTP
+        // send needs one, so ask the server to start (or resume) it first.
+        if (!activeMatch.current) {
+          if (!peer.current) throw new Error('Pick someone to chat with first.');
+          activeMatch.current = await startConversation(peer.current);
+        }
+        const stored = await sendChatMessage(activeMatch.current, item.text, key);
+        if (!mounted.current || generation.current !== activeGeneration) return;
+        if (typeof stored.seq === 'number' && stored.seq > cursorRef.current) cursorRef.current = stored.seq;
+        showMessage(stored);
+      } catch (error) {
+        if (!mounted.current || generation.current !== activeGeneration) return;
         setMessages((items) => items.map((other) =>
           other.clientMessageId === key && other.delivery === 'pending' ? { ...other, delivery: 'failed' } : other));
-        if (ack?.message) setChatError(ack.message);
-        return;
+        setChatError(error instanceof Error ? error.message : 'Could not send that message.');
+      } finally {
+        busySends.current.delete(key);
       }
-      activeMatch.current = ack.data.matchId || activeMatch.current;
-      showMessage(ack.data);
-    });
+    })();
   };
 
   const handleSendMessage = (text: string) => {
@@ -400,11 +404,7 @@ function ChatConversation({ routeId, initialMatchId, activeTopic }: {
       </View>
 
       {/* Message List */}
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}
-        style={styles.chatContainer}
-      >
+      <View style={styles.chatContainer}>
         <FlatList
           ref={flatListRef}
           data={messages}
@@ -430,7 +430,7 @@ function ChatConversation({ routeId, initialMatchId, activeTopic }: {
         {chatError ? <Text accessibilityRole="alert" style={{ paddingHorizontal: 18 }}>{chatError}</Text> : null}
 
         {/* Input area */}
-        <View style={[styles.inputArea, { paddingBottom: Math.max(12, insets.bottom) }]}>
+        <View style={[styles.inputArea, { paddingBottom: composerBottomPad }]}>
           <TouchableOpacity
             onPress={() => { setChatError(''); setMeetModalVisible(true); }}
             disabled={!recipient || DEMO_MODE}
@@ -471,7 +471,7 @@ function ChatConversation({ routeId, initialMatchId, activeTopic }: {
             </View>
           </TouchableOpacity>
         </View>
-      </KeyboardAvoidingView>
+      </View>
 
       <Modal transparent animationType="fade" visible={menuVisible} onRequestClose={() => setMenuVisible(false)}>
         <View style={styles.modalOverlay}>
@@ -652,9 +652,9 @@ const styles = StyleSheet.create({
   },
   textInputWrapper: { flex: 1 },
   chatInput: {
-    minHeight: 40, maxHeight: 110, borderRadius: R.md, paddingHorizontal: 14, paddingTop: 10, paddingBottom: 10,
+    minHeight: 44, maxHeight: 110, borderRadius: R.md, paddingHorizontal: 14, paddingTop: 10, paddingBottom: 10,
     backgroundColor: D.bg, borderWidth: StyleSheet.hairlineWidth, borderColor: D.line,
-    fontSize: 14.5, lineHeight: 20, color: D.ink,
+    fontSize: 14.5, lineHeight: 20, color: D.ink, textAlignVertical: 'center',
   },
   sendBtn: {
     width: 40, height: 40, borderRadius: R.pill, alignItems: 'center', justifyContent: 'center',

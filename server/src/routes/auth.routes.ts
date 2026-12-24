@@ -117,12 +117,12 @@ const handleSendEmailOtp = async (req: any, res: Response) => {
     ipSends.add(clientIp);
 
     const otpCode = crypto.randomInt(100000, 1000000).toString();
-    db.createOtp(email, otpCode, ENV.OTP_EXPIRY_MINUTES);
+    await db.createOtp(email, otpCode, ENV.OTP_EXPIRY_MINUTES);
 
     const delivery = await sendEmailOtp(email, otpCode);
     if (!delivery.sent) {
       // Clean up unusable OTP record and do NOT activate the 60s successful-send cooldown
-      db.deleteOtp(email);
+      await db.deleteOtp(email);
       failedSends.add(email);
 
       console.warn(`[Auth] Nodemailer OTP delivery failed: ${delivery.reason || 'unknown'}`);
@@ -175,7 +175,7 @@ const handleVerifyEmailOtp = async (req: any, res: Response) => {
 
   // Terms are checked before the code is consumed, so someone who forgot the
   // checkbox can tick it and submit the same code again.
-  const existingAccount = db.findUserByEmail(email);
+  const existingAccount = await db.findUserByEmail(email);
   if (!existingAccount && !acceptedTerms) {
     return res.status(400).json({
       success: false,
@@ -184,7 +184,7 @@ const handleVerifyEmailOtp = async (req: any, res: Response) => {
     });
   }
 
-  const verification = db.verifyOtpDetailed(email, otp, MAX_VERIFY_ATTEMPTS);
+  const verification = await db.verifyOtpDetailed(email, otp, MAX_VERIFY_ATTEMPTS);
   if (!verification.valid) {
     verifyAttempts.add(email);
 
@@ -240,7 +240,7 @@ const handleVerifyEmailOtp = async (req: any, res: Response) => {
   }
 
   if (acceptedTerms && user.termsVersion !== TERMS_VERSION) {
-    user = db.acceptTerms(user.id, TERMS_VERSION) ?? user;
+    user = await db.acceptTerms(user.id, TERMS_VERSION) ?? user;
   }
 
   const onboarding = getOnboardingProgress(user);
@@ -292,7 +292,7 @@ const handleGoogleSignIn = async (req: any, res: Response) => {
     return res.status(401).json({ success: false, message: 'Could not verify that Google account. Try signing in again.' });
   }
 
-  let user = db.findUserByEmail(identity.email);
+  let user = await db.findUserByEmail(identity.email);
   let isNewUser = false;
 
   if (!user) {
@@ -332,7 +332,7 @@ const handleGoogleSignIn = async (req: any, res: Response) => {
   }
 
   if (acceptedTerms && user.termsVersion !== TERMS_VERSION) {
-    user = db.acceptTerms(user.id, TERMS_VERSION) ?? user;
+    user = await db.acceptTerms(user.id, TERMS_VERSION) ?? user;
   }
 
   const onboarding = getOnboardingProgress(user);
@@ -366,13 +366,13 @@ router.post('/2fa/verify', closed);
 router.post('/2fa/enable', closed);
 router.post('/2fa/disable', closed);
 
-router.get('/2fa/status', authMiddleware, (_req: AuthenticatedRequest, res: Response) =>
+router.get('/2fa/status', authMiddleware, async (_req: AuthenticatedRequest, res: Response) =>
   res.json({ success: true, twoFactorEnabled: false, phone: null, phoneMasked: null })
 );
 
-router.get('/me', authMiddleware, (req: AuthenticatedRequest, res: Response) => {
+router.get('/me', authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
   if (!req.user) return res.status(401).json({ success: false, message: 'Not authenticated' });
-  const fresh = db.findUserById(req.user.id);
+  const fresh = await db.findUserById(req.user.id);
   const user = fresh || req.user;
   const onboarding = getOnboardingProgress(user);
   return res.json({

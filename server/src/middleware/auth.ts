@@ -7,39 +7,46 @@ export interface AuthenticatedRequest extends Request {
   user?: User;
 }
 
-export function resolveUserFromToken(token: string): User | null {
+export async function resolveUserFromToken(token: string): Promise<User | null> {
+  let payload: { userId?: string; is2FA?: boolean };
   try {
-    const payload = jwt.verify(token, ENV.JWT_SECRET, { algorithms: ['HS256'] }) as { userId?: string; is2FA?: boolean };
-    if (!payload.userId || payload.is2FA) return null;
-    const user = db.findUserById(payload.userId);
-    return user && user.accountStatus === 'active' ? user : null;
+    payload = jwt.verify(token, ENV.JWT_SECRET, { algorithms: ['HS256'] }) as { userId?: string; is2FA?: boolean };
   } catch {
+    // A bad or expired token is the caller's problem: 401.
     return null;
   }
+  if (!payload.userId || payload.is2FA) return null;
+  // The lookup runs outside the try so a database failure surfaces as a 500
+  // instead of masquerading as an invalid session.
+  const user = await db.findUserById(payload.userId);
+  return user && user.accountStatus === 'active' ? user : null;
 }
 
-export function getOptionalAuthUser(req: Request): User | null {
+export async function getOptionalAuthUser(req: Request): Promise<User | null> {
   const header = req.headers.authorization;
   if (!header || !header.startsWith('Bearer ')) return null;
   return resolveUserFromToken(header.split(' ')[1]);
 }
 
-export function authMiddleware(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+export async function authMiddleware(req: AuthenticatedRequest, res: Response, next: NextFunction) {
   const header = req.headers.authorization;
   if (!header || !header.startsWith('Bearer ')) {
     return res.status(401).json({ success: false, message: 'Authentication required' });
   }
 
-  const user = resolveUserFromToken(header.split(' ')[1]);
-  if (!user) {
-    return res.status(401).json({ success: false, message: 'Invalid or expired token' });
+  try {
+    const user = await resolveUserFromToken(header.split(' ')[1]);
+    if (!user) {
+      return res.status(401).json({ success: false, message: 'Invalid or expired token' });
+    }
+    req.user = user;
+    next();
+  } catch (error) {
+    next(error);
   }
-
-  req.user = user;
-  next();
 }
 
-export function verifySocketToken(token: string): User | null {
+export async function verifySocketToken(token: string): Promise<User | null> {
   return resolveUserFromToken(token);
 }
 

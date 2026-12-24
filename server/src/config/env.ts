@@ -60,6 +60,12 @@ export const ENV = {
   PUBLIC_BASE_URL: (process.env.PUBLIC_BASE_URL || '').trim().replace(/\/+$/, ''),
   JWT_SECRET: resolveJwtSecret(),
   CLIENT_ORIGIN: process.env.CLIENT_ORIGIN || (process.env.NODE_ENV === 'production' ? '' : 'http://localhost:8081,http://127.0.0.1:8081'),
+  // Postgres connection string (Neon in production). Empty means no database
+  // is configured, which the server reports instead of pretending to work.
+  DATABASE_URL: (process.env.DATABASE_URL || '').trim(),
+  DATABASE_SSL: /^(true|1)$/i.test((process.env.DATABASE_SSL || '').trim()) ||
+    /neon\.tech|supabase\.co|render\.com/i.test(process.env.DATABASE_URL || ''),
+  PG_POOL_MAX: Math.max(1, parseInt(process.env.PG_POOL_MAX || '5', 10) || 5),
   SUPABASE_URL: process.env.SUPABASE_URL || '',
   SUPABASE_ANON_KEY: process.env.SUPABASE_ANON_KEY || '',
   SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY || '',

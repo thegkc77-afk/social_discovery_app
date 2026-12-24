@@ -18,17 +18,25 @@ export const FIREBASE_WEB_CONFIG = {
 } as const;
 
 /**
- * The Firebase JS SDK's Google popup only works in a browser. Android and iOS
- * would need the native Google provider, which this repo does not have yet: a
- * google-services.json (Android) or GoogleService-Info.plist (iOS), a Google
- * client ID registered in the Firebase console, and the
- * @react-native-google-signin package (or signInWithRedirect through a webview).
- * Until that exists the button stays visible and says so, instead of pretending.
+ * The Google client ID the Android build hands to Play Services. It is the
+ * Firebase project's web client (client_type 3 in google-services.json), which
+ * is what mints a Firebase ID token the API can verify.
  */
-export const GOOGLE_SIGN_IN_SUPPORTED = Platform.OS === 'web';
+export const GOOGLE_WEB_CLIENT_ID =
+  process.env.EXPO_PUBLIC_FIREBASE_GOOGLE_WEB_CLIENT_ID ||
+  '675754834075-te6uu6lq0rl39ip6dbuka2a8o9472hed.apps.googleusercontent.com';
+
+/**
+ * Web uses the Firebase JS SDK's popup. Android uses the native Google sign-in
+ * through @react-native-google-signin, configured with google-services.json and
+ * the web client ID above. iOS still has no Google provider in this repo
+ * (no GoogleService-Info.plist), so the button says so there instead of
+ * pretending.
+ */
+export const GOOGLE_SIGN_IN_SUPPORTED = Platform.OS === 'web' || Platform.OS === 'android';
 
 export const GOOGLE_SIGN_IN_NATIVE_MESSAGE =
-  'Google sign-in on Android and iOS needs the native Google provider (google-services.json plus a Google client ID), which this build does not have yet. Use your email for now.';
+  'Google sign-in is not set up in this build yet. Use your email for now.';
 
 export const GOOGLE_SIGN_IN_TERMS_MESSAGE =
   'Tick the 18+ and terms box first, then continue with Google.';

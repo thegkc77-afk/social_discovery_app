@@ -7,7 +7,7 @@ import { DEFAULT_RADIUS, distanceKm, freshCoordinates, privateDistanceLabel } fr
 
 const router = Router();
 
-router.get('/discovery', authMiddleware, (req: AuthenticatedRequest, res: Response) => {
+router.get('/discovery', authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
   const viewer = req.user;
   if (!viewer) return res.status(401).json({ success: false });
   if (!isAdult(viewer.dateOfBirth)) return res.status(403).json({ success: false, message: 'Complete your eligible profile first.' });
@@ -25,8 +25,8 @@ router.get('/discovery', authMiddleware, (req: AuthenticatedRequest, res: Respon
   const radius = viewer.discoveryRadiusKm ?? DEFAULT_RADIUS;
   // One bounded page of candidates, hydrated in bulk, with Talk Now topics read
   // in a single query: the work per request no longer grows with the user table.
-  const candidates = db.getActiveUsersForDiscovery(viewer.id);
-  const activeTopics = db.getActiveTalkNowTopics(candidates.map((user) => user.id));
+  const candidates = await db.getActiveUsersForDiscovery(viewer.id);
+  const activeTopics = await db.getActiveTalkNowTopics(candidates.map((user) => user.id));
   const nearby = candidates.flatMap((user) => {
     const coordinates = freshCoordinates(user.location);
     if (!coordinates) return [];

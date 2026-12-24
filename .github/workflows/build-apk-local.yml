@@ -57,6 +57,25 @@ jobs:
         working-directory: client
         run: npx expo prebuild --platform android --no-install
 
+      - name: Install the VibeMatch signing key
+        # The release build signs with the template's debug keystore slot. Replace
+        # it with the project's own keystore so the APK's signing certificate is
+        # the one registered in Firebase (Google sign-in checks it). The secret
+        # holds the keystore file, base64 encoded; alias and passwords stay the
+        # template's (androiddebugkey / android) so no gradle change is needed.
+        working-directory: client/android/app
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ]; then
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > debug.keystore
+            keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey \
+              | grep -E 'SHA1:|SHA-1:' || true
+          else
+            echo "ANDROID_KEYSTORE_BASE64 is not set; building with the template debug key (Google sign-in will not work)."
+          fi
+
       - name: Build release APK with Gradle
         working-directory: client/android
         env:

@@ -1,8 +1,9 @@
-import React, { useState, useEffect } from 'react';
-import { View, StyleSheet, ScrollView, TouchableOpacity, Platform, Modal, Alert } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import React, { useState, useCallback } from 'react';
+import { View, StyleSheet, ScrollView, TouchableOpacity, Platform, Modal, Alert, Keyboard } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text, TextInput } from '../components/ui/AppText';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { useKeyboardHeight } from '../hooks/use-keyboard-height';
 import * as ImagePicker from 'expo-image-picker';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Colors } from '../constants/theme';
@@ -24,6 +25,8 @@ const AVATAR_OPTIONS: string[] = [];
 
 export default function ProfileScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const keyboardHeight = useKeyboardHeight();
 
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [isAvailable, setIsAvailable] = useState(true);
@@ -37,33 +40,42 @@ export default function ProfileScreen() {
   const [photoModalVisible, setPhotoModalVisible] = useState(false);
   const [bioModalVisible, setBioModalVisible] = useState(false);
   const [bioInput, setBioInput] = useState('');
-  const [savingBio, setSavingBio] = useState(false);
+  const isFocused = React.useRef(true);
+  const seededFromCache = React.useRef(false);
 
-  useEffect(() => {
-    let isMounted = true;
-    const loadProfile = async () => {
+  const loadProfile = useCallback(async () => {
+    if (!seededFromCache.current) {
+      seededFromCache.current = true;
       const cached = await getUserCache();
-      if (cached && isMounted) {
+      if (cached && isFocused.current) {
         setCurrentUser({ ...cached, isVerified: false, profileVerified: false, verified: false, verificationStatus: 'unverified' });
         if (cached.avatar) setProfileAvatar(cached.avatar);
         if (cached.profilePhotos) setChosenPhotos(cached.profilePhotos);
       }
+    }
 
-      const remote = await fetchUserProfile();
-      if (remote && isMounted) {
-        setCurrentUser(remote);
-        if (remote.avatar) setProfileAvatar(remote.avatar);
-        if (remote.profilePhotos && remote.profilePhotos.length > 0) {
-          setChosenPhotos(remote.profilePhotos);
-        }
+    const remote = await fetchUserProfile();
+    if (remote && isFocused.current) {
+      setCurrentUser(remote);
+      if (remote.avatar) setProfileAvatar(remote.avatar);
+      if (remote.profilePhotos && remote.profilePhotos.length > 0) {
+        setChosenPhotos(remote.profilePhotos);
       }
-    };
-
-    loadProfile();
-    return () => {
-      isMounted = false;
-    };
+    }
   }, []);
+
+  // Interests and connection intents are edited on their own screens, so the
+  // profile has to re-read them every time it comes back into focus. Loading
+  // once on mount left MY VIBES showing whatever it had the first time.
+  useFocusEffect(
+    useCallback(() => {
+      isFocused.current = true;
+      void loadProfile();
+      return () => {
+        isFocused.current = false;
+      };
+    }, [loadProfile]),
+  );
 
   const handleSelectPhoto = async (photo: ProfilePhotoInput) => {
     if (photoWriteInFlight.current) return;
@@ -121,17 +133,24 @@ export default function ProfileScreen() {
     setBioModalVisible(true);
   };
 
+  const closeBioEdit = () => {
+    Keyboard.dismiss();
+    setBioModalVisible(false);
+  };
+
+  // The sheet closes as soon as Save is tapped and the new bio shows straight
+  // away. The write itself can take several seconds on a cold backend, and a
+  // button sitting on "Saving..." for that long reads as a stuck app.
   const handleSaveBio = async () => {
     const trimmed = bioInput.trim();
-    setSavingBio(true);
+    const previousBio = currentUser?.bio || '';
+    closeBioEdit();
+    setCurrentUser((prev) => (prev ? { ...prev, bio: trimmed } : prev));
     try {
       await updateBasicProfile({ bio: trimmed });
-      setCurrentUser((prev) => (prev ? { ...prev, bio: trimmed } : prev));
-      setBioModalVisible(false);
     } catch (e: any) {
-      Alert.alert('Error', e?.message || 'Could not update bio');
-    } finally {
-      setSavingBio(false);
+      setCurrentUser((prev) => (prev ? { ...prev, bio: previousBio } : prev));
+      Alert.alert('Bio not saved', e?.message || 'Could not update your bio. Check your connection and try again.');
     }
   };
 
@@ -286,12 +305,24 @@ export default function ProfileScreen() {
       </Modal>
 
       {/* Bio Edit Modal */}
-      <Modal animationType="fade" transparent={true} visible={bioModalVisible} onRequestClose={() => setBioModalVisible(false)}>
+      <Modal
+        animationType="fade"
+        transparent={true}
+        visible={bioModalVisible}
+        onRequestClose={closeBioEdit}
+        statusBarTranslucent
+        navigationBarTranslucent
+      >
         <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
+          <View
+            style={[
+              styles.modalContent,
+              { paddingBottom: 20 + (keyboardHeight > 0 ? keyboardHeight + 8 : Math.max(insets.bottom, 12)) },
+            ]}
+          >
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Edit Bio</Text>
-              <TouchableOpacity onPress={() => setBioModalVisible(false)} style={styles.closeBtn}>
+              <TouchableOpacity onPress={closeBioEdit} style={styles.closeBtn}>
                 <X size={20} color={Colors.text} />
               </TouchableOpacity>
             </View>
@@ -308,11 +339,10 @@ export default function ProfileScreen() {
 
             <TouchableOpacity
               onPress={handleSaveBio}
-              disabled={savingBio}
-              style={[styles.saveBioBtn, savingBio && { opacity: 0.6 }]}
+              style={styles.saveBioBtn}
               activeOpacity={0.8}
             >
-              <Text style={styles.saveBioBtnText}>{savingBio ? 'Saving...' : 'Save Bio'}</Text>
+              <Text style={styles.saveBioBtnText}>Save Bio</Text>
             </TouchableOpacity>
           </View>
         </View>

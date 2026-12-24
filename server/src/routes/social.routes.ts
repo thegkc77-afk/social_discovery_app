@@ -23,16 +23,16 @@ function isAllowedMediaUrl(value: string): boolean {
   }
 }
 
-router.get('/feed', authMiddleware, (req: AuthenticatedRequest, res: Response) => {
+router.get('/feed', authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
   const currentUserId = req.user?.id;
-  const posts = db.getFeed(currentUserId);
+  const posts = await db.getFeed(currentUserId);
   return res.json({
     success: true,
     data: { posts },
   });
 });
 
-router.post('/posts', authMiddleware, (req: AuthenticatedRequest, res: Response) => {
+router.post('/posts', authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
   if (!req.user) return res.status(401).json({ success: false });
   const { caption, mediaUrl } = req.body ?? {};
 
@@ -44,22 +44,22 @@ router.post('/posts', authMiddleware, (req: AuthenticatedRequest, res: Response)
     return res.status(400).json({ success: false, message: `Keep the caption under ${MAX_CAPTION_LENGTH} characters.` });
   }
 
-  const postId = db.createPost(req.user.id, (caption ?? '').trim(), mediaUrl.trim());
+  const postId = await db.createPost(req.user.id, (caption ?? '').trim(), mediaUrl.trim());
   return res.json({ success: true, postId });
 });
 
-router.post('/posts/:id/like', authMiddleware, (req: AuthenticatedRequest, res: Response) => {
+router.post('/posts/:id/like', authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
   if (!req.user) return res.status(401).json({ success: false });
   const postId = String(req.params.id);
-  if (!POST_ID_PATTERN.test(postId) || !db.postExists(postId)) {
+  if (!POST_ID_PATTERN.test(postId) || !await db.postExists(postId)) {
     return res.status(404).json({ success: false, message: 'That post is no longer available.' });
   }
-  const liked = db.toggleLike(postId, req.user.id);
+  const liked = await db.toggleLike(postId, req.user.id);
   return res.json({ success: true, liked });
 });
 
-router.get('/stories', authMiddleware, (req: AuthenticatedRequest, res: Response) => {
-  const stories = db.getStories(req.user?.id);
+router.get('/stories', authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
+  const stories = await db.getStories(req.user?.id);
   return res.json({
     success: true,
     data: stories,

@@ -35,16 +35,20 @@ export default function EmailOnboardingScreen() {
   const [googleNotice, setGoogleNotice] = useState<string | null>(null);
   const [googleBusy, setGoogleBusy] = useState(false);
   const [resending, setResending] = useState(false);
-  const [secondsLeft, setSecondsLeft] = useState(RESEND_SECONDS);
+  const [secondsLeft, setSecondsLeft] = useState(0);
   const [isFocused, setIsFocused] = useState(false);
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [focusedIndex, setFocusedIndex] = useState<number | null>(0);
 
   const emailInputRef = useRef<TextInput>(null);
   const sendInFlightRef = useRef(false);
+  // True while the message on screen is the "wait Ns" one the server sent
+  // with a 429, so it can be cleared as soon as the cooldown it describes ends.
+  const noticeIsCooldown = useRef(false);
 
   const formatSendError = (e: any): { title: string; message: string } => {
     const status = e instanceof AuthApiError ? e.status : e?.status;
+    noticeIsCooldown.current = status === 429;
     if (status === 400) {
       return { title: 'Invalid Email', message: e?.message || 'Please enter a valid email address.' };
     }
@@ -80,21 +84,33 @@ export default function EmailOnboardingScreen() {
   const ref5 = useRef<TextInput>(null);
   const inputRefs = [ref0, ref1, ref2, ref3, ref4, ref5];
 
+  // The cooldown counts down on both steps: a 429 can arrive while the email
+  // form is still on screen, and the wait it describes applies there too.
   useEffect(() => {
-    if (step !== 'verify' || secondsLeft <= 0) return;
-    const timer = setTimeout(() => setSecondsLeft((s) => s - 1), 1000);
+    if (secondsLeft <= 0) return;
+    const timer = setTimeout(() => setSecondsLeft((s) => Math.max(0, s - 1)), 1000);
     return () => clearTimeout(timer);
-  }, [step, secondsLeft]);
+  }, [secondsLeft]);
+
+  // Drop the "wait Ns" line the moment the wait is over, so it cannot sit
+  // there after the cooldown has already ended.
+  useEffect(() => {
+    if (secondsLeft > 0 || !noticeIsCooldown.current) return;
+    noticeIsCooldown.current = false;
+    setNotice(null);
+  }, [secondsLeft]);
 
   const isValidEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
   const isOtpComplete = otp.every((val) => val.length === 1);
   const enteredOtp = otp.join('');
+  const cooldownActive = secondsLeft > 0;
 
   const handleSendCode = async () => {
-    if (!isValidEmail || loading || sendInFlightRef.current) return;
+    if (!isValidEmail || loading || sendInFlightRef.current || cooldownActive) return;
     sendInFlightRef.current = true;
     setLoading(true);
     setNotice(null);
+    noticeIsCooldown.current = false;
     try {
       const res = await sendEmailOTP(email.trim());
       onboarding.setEmail(email.trim());
@@ -208,6 +224,7 @@ export default function EmailOnboardingScreen() {
     sendInFlightRef.current = true;
     setResending(true);
     setNotice(null);
+    noticeIsCooldown.current = false;
     try {
       const res = await sendEmailOTP(email.trim());
       const nextWait =
@@ -309,14 +326,19 @@ export default function EmailOnboardingScreen() {
 
               {notice ? <Text accessibilityRole={notice.error ? 'alert' : undefined} accessibilityLiveRegion="polite"
                 style={{ marginVertical: 10, color: notice.error ? '#9D174D' : '#166534' }}>{notice.message}</Text> : null}
+              {cooldownActive ? (
+                <Text accessibilityLiveRegion="polite" style={styles.cooldownText}>
+                  Please wait {secondsLeft}s before requesting another code.
+                </Text>
+              ) : null}
               {/* CTA Button */}
               <Button
                 onPress={handleSendCode}
                 title="Continue"
-                disabled={!isValidEmail || !acceptedTerms}
+                disabled={!isValidEmail || !acceptedTerms || cooldownActive}
                 loading={loading}
                 rightIcon={<ArrowRight size={20} color="#FFFFFF" />}
-                style={[styles.submitBtn, isValidEmail && acceptedTerms ? styles.activeSubmitBtn : undefined]}
+                style={[styles.submitBtn, isValidEmail && acceptedTerms && !cooldownActive ? styles.activeSubmitBtn : undefined]}
               />
 
               <View style={styles.dividerRow}>
@@ -690,6 +712,13 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: '#7A6270',
     fontWeight: '500',
+  },
+  cooldownText: {
+    fontSize: 13,
+    lineHeight: 18,
+    color: '#7A6270',
+    textAlign: 'center',
+    marginBottom: 10,
   },
   resendHighlight: {
     fontSize: 14,

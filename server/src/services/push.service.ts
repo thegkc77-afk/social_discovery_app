@@ -28,9 +28,9 @@ export async function sendPushToUser(
   payload: PushPayload
 ): Promise<{ sent: number; reason?: string }> {
   try {
-    const prefs = db.getNotificationPrefs(userId);
+    const prefs = await db.getNotificationPrefs(userId);
     if (!prefs[category]) return { sent: 0, reason: 'category_disabled' };
-    const tokens = db.getPushTokens(userId);
+    const tokens = await db.getPushTokens(userId);
     if (!tokens.length) return { sent: 0, reason: 'no_tokens' };
     if (process.env.VIBEMATCH_DISABLE_PUSH === '1') return { sent: 0, reason: 'disabled_by_env' };
 
@@ -61,15 +61,15 @@ export async function sendPushToUser(
     const body = (await response.json()) as { data?: ExpoTicket[] };
     const tickets = Array.isArray(body.data) ? body.data : [];
     let sent = 0;
-    tickets.forEach((ticket, index) => {
+    for (const [index, ticket] of tickets.entries()) {
       if (ticket?.status === 'ok') {
         sent += 1;
-        return;
+        continue;
       }
       if (ticket?.details?.error === 'DeviceNotRegistered' && tokens[index]) {
-        db.removePushTokenValue(tokens[index]);
+        await db.removePushTokenValue(tokens[index]);
       }
-    });
+    }
     return { sent };
   } catch (error) {
     console.warn('[Push] Send failed', (error as Error)?.message ?? 'unknown');

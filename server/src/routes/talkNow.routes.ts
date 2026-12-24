@@ -1,7 +1,6 @@
 import { Router, Response } from 'express';
 import { v4 as uuidv4 } from 'uuid';
 import { db } from '../db/store.js';
-import { sqlite } from '../db/sqlite.js';
 import { authMiddleware, AuthenticatedRequest } from '../middleware/auth.js';
 import { notifyTalkMatch } from '../socket/index.js';
 import { notifyPush } from '../services/push.service.js';
@@ -10,7 +9,7 @@ import { freshCoordinates, privateDistanceLabel } from '../services/geo.js';
 
 const router = Router();
 
-router.post('/join', authMiddleware, (req: AuthenticatedRequest, res: Response) => {
+router.post('/join', authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
   if (!req.user) return res.status(401).json({ success: false });
 
   const userId = req.user.id;
@@ -27,20 +26,18 @@ router.post('/join', authMiddleware, (req: AuthenticatedRequest, res: Response) 
     return res.status(422).json({ success: false, code: 'LOCATION_REQUIRED', message: 'Set or refresh your location to find nearby matches.' });
   }
 
-  const matchResult = db.findTalkNowMatch(userId, sanitizedTopic);
+  const matchResult = await db.findTalkNowMatch(userId, sanitizedTopic);
 
   if (matchResult) {
     const candidate = matchResult.candidate;
-    const match = db.createMatch(userId, candidate.id, sanitizedTopic);
-    const userProfile = db.findUserById(userId);
+    const match = await db.createMatch(userId, candidate.id, sanitizedTopic);
+    const userProfile = await db.findUserById(userId);
     const candidateProfile = candidate;
     const distance = privateDistanceLabel(matchResult.distance);
-    db.cancelTalkNowSession(userId);
+    await db.cancelTalkNowSession(userId);
 
     if (matchResult.candidateSessionId) {
-      sqlite
-        .prepare("UPDATE talk_now_sessions SET status = 'matched', matched_at = ? WHERE id = ?")
-        .run(new Date().toISOString(), matchResult.candidateSessionId);
+      await db.markTalkNowSessionMatched(matchResult.candidateSessionId);
     }
 
     notifyTalkMatch(candidate.id, {
@@ -75,7 +72,7 @@ router.post('/join', authMiddleware, (req: AuthenticatedRequest, res: Response) 
     });
   }
 
-  const session = db.createTalkNowSession({
+  const session = await db.createTalkNowSession({
     id: uuidv4(),
     userId,
     topic: sanitizedTopic,
@@ -94,15 +91,15 @@ router.post('/join', authMiddleware, (req: AuthenticatedRequest, res: Response) 
   });
 });
 
-router.delete('/leave', authMiddleware, (req: AuthenticatedRequest, res: Response) => {
+router.delete('/leave', authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
   if (!req.user) return res.status(401).json({ success: false });
-  const cancelled = db.cancelTalkNowSession(req.user.id);
+  const cancelled = await db.cancelTalkNowSession(req.user.id);
   return res.json({ success: true, cancelled });
 });
 
-router.get('/status', authMiddleware, (req: AuthenticatedRequest, res: Response) => {
+router.get('/status', authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
   if (!req.user) return res.status(401).json({ success: false });
-  const active = db.getActiveSession(req.user.id);
+  const active = await db.getActiveSession(req.user.id);
   return res.json({
     success: true,
     data: active ? { searching: true, session: { id: active.id, topic: active.topic, expiresAt: active.expiresAt } } : { searching: false },
