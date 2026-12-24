@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { View, StyleSheet, ScrollView, TouchableOpacity, Pressable, Platform, StatusBar } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Text } from '../../components/ui/AppText';
@@ -31,6 +31,7 @@ import {
 
 import { useOnboarding } from '../../context/OnboardingContext';
 import { saveUserInterests } from '../../services/users';
+import { getUserCache } from '../../utils/storage';
 
 interface InterestChipItem {
   id: string;
@@ -140,6 +141,25 @@ export default function InterestsScreen() {
   const [loading, setLoading] = useState(false);
   const sending = useRef(false);
   const [saveError, setSaveError] = useState('');
+
+  // Reached from the profile ("Add more") the onboarding context is empty on a
+  // fresh launch, even though the profile already has interests saved. Start
+  // from those so the chips match what MY VIBES shows and Continue does not
+  // drop interests he already had.
+  useEffect(() => {
+    if (onboarding.interests.length > 0) return;
+    let active = true;
+    void (async () => {
+      const cached = await getUserCache();
+      const saved = Array.isArray(cached?.vibes) ? cached.vibes : [];
+      if (active && saved.length > 0) {
+        setSelectedInterests((current) => (current.length > 0 ? current : saved));
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [onboarding.interests.length]);
 
   const handleToggleInterest = (interestName: string) => {
     if (selectedInterests.includes(interestName)) {
