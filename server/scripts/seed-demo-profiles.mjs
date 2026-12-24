@@ -28,6 +28,7 @@
  */
 import { createHash } from 'node:crypto';
 import { readFile, mkdir, writeFile, access } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Pool } from 'pg';
@@ -46,7 +47,11 @@ const LIMIT = Number(value('--limit', '0')) || 0;
 const OFFSET = Number(value('--offset', '0')) || 0;
 const DELETE_ONLY = flag('--delete');
 const CACHE_DIR = value('--cache', path.join(here, '.demo-photo-cache'));
-const MANIFEST = value('--manifest', path.join(here, 'demo-profiles.json'));
+const DEFAULT_MANIFEST = [
+  path.join(here, 'demo-profiles.json'),
+  path.join(here, '..', '..', 'demo-profiles.json'),
+].find((candidate) => existsSync(candidate)) ?? path.join(here, 'demo-profiles.json');
+const MANIFEST = value('--manifest', DEFAULT_MANIFEST);
 
 const DATABASE_URL = (process.env.DATABASE_URL || '').trim();
 if (!DATABASE_URL) {
