@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { View, StyleSheet, FlatList, KeyboardAvoidingView, Platform, TouchableOpacity, Modal, ScrollView, Alert, Pressable } from 'react-native';
+import { View, StyleSheet, FlatList, Platform, TouchableOpacity, Modal, ScrollView, Alert, Pressable } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text, TextInput } from '../../components/ui/AppText';
 import { useRouter, useLocalSearchParams } from 'expo-router';
@@ -33,6 +33,7 @@ import ReportSheet from '../../components/ReportSheet';
 
 import { getUserCache } from '../../utils/storage';
 import { safeBack, useSafeHardwareBack } from '../../utils/navigation';
+import { useKeyboardHeight } from '../../hooks/use-keyboard-height';
 
 const timeLabel = (date: string) => new Date(date).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
@@ -51,6 +52,14 @@ function ChatConversation({ routeId, initialMatchId, activeTopic }: {
   const router = useRouter();
   useSafeHardwareBack(router, '/chats');
   const insets = useSafeAreaInsets();
+  const keyboardHeight = useKeyboardHeight();
+  // Edge-to-edge Android does not resize the window for the keyboard, so the
+  // composer is padded by the reported keyboard height while it is open and by
+  // the navigation-bar inset while it is closed. Either way it sits fully
+  // above whatever is at the bottom of the screen.
+  const composerBottomPad = keyboardHeight > 0
+    ? keyboardHeight + 8
+    : Math.max(insets.bottom, 12) + 8;
   const activeMatch = useRef(initialMatchId);
   const me = useRef('');
   const peer = useRef('');
@@ -395,11 +404,7 @@ function ChatConversation({ routeId, initialMatchId, activeTopic }: {
       </View>
 
       {/* Message List */}
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}
-        style={styles.chatContainer}
-      >
+      <View style={styles.chatContainer}>
         <FlatList
           ref={flatListRef}
           data={messages}
@@ -425,7 +430,7 @@ function ChatConversation({ routeId, initialMatchId, activeTopic }: {
         {chatError ? <Text accessibilityRole="alert" style={{ paddingHorizontal: 18 }}>{chatError}</Text> : null}
 
         {/* Input area */}
-        <View style={[styles.inputArea, { paddingBottom: Math.max(12, insets.bottom) }]}>
+        <View style={[styles.inputArea, { paddingBottom: composerBottomPad }]}>
           <TouchableOpacity
             onPress={() => { setChatError(''); setMeetModalVisible(true); }}
             disabled={!recipient || DEMO_MODE}
@@ -466,7 +471,7 @@ function ChatConversation({ routeId, initialMatchId, activeTopic }: {
             </View>
           </TouchableOpacity>
         </View>
-      </KeyboardAvoidingView>
+      </View>
 
       <Modal transparent animationType="fade" visible={menuVisible} onRequestClose={() => setMenuVisible(false)}>
         <View style={styles.modalOverlay}>
@@ -647,9 +652,9 @@ const styles = StyleSheet.create({
   },
   textInputWrapper: { flex: 1 },
   chatInput: {
-    minHeight: 40, maxHeight: 110, borderRadius: R.md, paddingHorizontal: 14, paddingTop: 10, paddingBottom: 10,
+    minHeight: 44, maxHeight: 110, borderRadius: R.md, paddingHorizontal: 14, paddingTop: 10, paddingBottom: 10,
     backgroundColor: D.bg, borderWidth: StyleSheet.hairlineWidth, borderColor: D.line,
-    fontSize: 14.5, lineHeight: 20, color: D.ink,
+    fontSize: 14.5, lineHeight: 20, color: D.ink, textAlignVertical: 'center',
   },
   sendBtn: {
     width: 40, height: 40, borderRadius: R.pill, alignItems: 'center', justifyContent: 'center',
