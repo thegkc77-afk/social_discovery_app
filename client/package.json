@@ -47,6 +47,7 @@
     "@types/react": "~19.2.2",
     "eslint": "^9.0.0",
     "eslint-config-expo": "~57.0.2",
+    "patch-package": "^8.0.1",
     "typescript": "~6.0.3"
   },
   "scripts": {
@@ -58,7 +59,8 @@
     "lint": "expo lint",
     "build:web": "expo export --platform web",
     "validate:release": "node scripts/verify-config.cjs",
-    "test:config": "node --test test/endpoint.test.cjs"
+    "test:config": "node --test test/endpoint.test.cjs",
+    "postinstall": "patch-package"
   },
   "private": true
 }
