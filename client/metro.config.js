@@ -4,6 +4,10 @@ const { getDefaultConfig } = require('expo/metro-config');
 /** @type {import('expo/metro-config').MetroConfig} */
 const config = getDefaultConfig(__dirname);
 
+// The on-device face models ship as binary assets, so Metro has to treat them
+// as files to copy rather than as modules to parse.
+config.resolver.assetExts = [...new Set([...config.resolver.assetExts, 'onnx', 'txt'])];
+
 // Expo inlines public frontend config at bundle time. Partition Metro's
 // transform cache so reusing a build host never reuses another API's bundle.
 const configFingerprint = createHash('sha256')
