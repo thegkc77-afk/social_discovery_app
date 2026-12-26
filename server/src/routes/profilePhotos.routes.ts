@@ -123,7 +123,7 @@ router.put('/', authMiddleware, async (req: AuthenticatedRequest, res: Response)
       if ((error as { status?: number }).status === 409) {
         return res.status(409).json({ success: false, message: (error as Error).message });
       }
-      console.error('[ProfilePhotos] Storage update failed');
+      console.error('[ProfilePhotos] Storage update failed:', (error as Error)?.message);
       return res.status(500).json({ success: false, message: 'Photos could not be saved. Please retry.' });
     }
   } finally {
