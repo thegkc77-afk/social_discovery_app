@@ -18,6 +18,8 @@ import { sendEmailOTP, verifyEmailOTP, signInWithGoogle, AuthApiError } from '..
 import { setOnboardingCompleted } from '../../utils/storage';
 import { registerPushToken } from '../../services/notifications';
 import { onboardingRoute } from '../../utils/onboarding-route';
+import { FACE_CHECK_ON_EVERY_SIGN_IN } from '../../config/faceCheck';
+import { readReference } from '../../services/faceReference';
 import { useOnboarding } from '../../context/OnboardingContext';
 import { safeBack } from '../../utils/navigation';
 
@@ -100,8 +102,24 @@ export default function EmailOnboardingScreen() {
     setNotice(null);
   }, [secondsLeft]);
 
-  const isValidEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
-  const isOtpComplete = otp.every((val) => val.length === 1);
+  // Every fresh sign-in runs the on-device face check before the app opens,
+  // when this phone already holds an enrolled face for the profile. A profile
+  // with no enrolment (no usable photo yet) goes straight through.
+  const routeAfterSignIn = async (
+    completed: boolean,
+    next: Parameters<typeof router.replace>[0],
+  ) => {
+    if (FACE_CHECK_ON_EVERY_SIGN_IN && completed) {
+      const reference = await readReference().catch(() => null);
+      if (reference) {
+        router.replace('/verification' as Parameters<typeof router.replace>[0]);
+        return;
+      }
+    }
+    router.replace(next);
+  };
+
+  const isValidEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());  const isOtpComplete = otp.every((val) => val.length === 1);
   const enteredOtp = otp.join('');
   const cooldownActive = secondsLeft > 0;
 
@@ -152,7 +170,7 @@ export default function EmailOnboardingScreen() {
       if (res?.user?.email) onboarding.setEmail(res.user.email);
       await setOnboardingCompleted(res.onboarding?.completed === true);
       void registerPushToken();
-      router.replace(onboardingRoute(res.onboarding));
+      await routeAfterSignIn(res.onboarding?.completed === true, onboardingRoute(res.onboarding));
     } catch (e: any) {
       setGoogleNotice(e?.message || 'Google sign-in failed. Try again.');
     } finally {
@@ -208,7 +226,7 @@ export default function EmailOnboardingScreen() {
         onboarding.setEmail(email.trim());
         await setOnboardingCompleted(res.onboarding?.completed === true);
         void registerPushToken();
-        router.replace(onboardingRoute(res.onboarding));
+        await routeAfterSignIn(res.onboarding?.completed === true, onboardingRoute(res.onboarding));
       } else {
         setNotice({ message: 'Invalid verification code. Please try again.', error: true });
       }
