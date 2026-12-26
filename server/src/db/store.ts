@@ -2,7 +2,7 @@ import { isProfilePhotoRef } from './profilePhotoRefs.js';
 import { v4 as uuidv4 } from 'uuid';
 import crypto from 'crypto';
 import { ENV } from '../config/env.js';
-import { all, one, run, tx } from './pg.js';
+import { all, one, run, tx, type Queryable } from './pg.js';
 import { getAge } from '../services/eligibility.js';
 import { getOnboardingProgress } from '../services/onboarding-progress.js';
 import { DISCOVERY_INTENTS, normalizeIntent } from '../services/intents.js';
@@ -424,20 +424,26 @@ class DatabaseStore {
   }
 
   public async setUserPhotos(userId: string, photoUrls: string[]): Promise<void> {
+    await tx((q) => this.writeUserPhotos(userId, photoUrls, q));
+  }
+
+  /**
+   * Replaces a profile's photo rows on an existing connection so a caller that
+   * already holds a transaction keeps the whole replacement atomic. Opens no
+   * second connection of its own.
+   */
+  public async writeUserPhotos(userId: string, photoUrls: string[], q: Queryable): Promise<void> {
     const now = new Date().toISOString();
-    await tx(async (q) => {
-      await run('DELETE FROM profile_photos WHERE user_id = ?', [userId], q);
-      for (const [idx, url] of photoUrls.entries()) {
-        await run(
-          'INSERT INTO profile_photos (id, user_id, url, display_order, created_at) VALUES (?, ?, ?, ?, ?)',
-          [uuidv4(), userId, url, idx, now],
-          q
-        );
-      }
-      if (photoUrls.length > 0) {
-        await run('UPDATE users SET avatar = ? WHERE id = ?', [photoUrls[0], userId], q);
-      }
-    });
+    await run('DELETE FROM profile_photos WHERE user_id = ?', [userId], q);
+    for (const [idx, url] of photoUrls.entries()) {
+      await run(
+        'INSERT INTO profile_photos (id, user_id, url, display_order, created_at) VALUES (?, ?, ?, ?, ?)',
+        [uuidv4(), userId, url, idx, now],
+        q
+      );
+    }
+    // The avatar column mirrors the first photo, so it moves in the same write.
+    await run('UPDATE users SET avatar = ? WHERE id = ?', [photoUrls[0] ?? '', userId], q);
   }
 
   public async setUserInterests(userId: string, interests: string[]): Promise<void> {

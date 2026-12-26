@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { User } from './store.js';
 import { db } from './store.js';
 import { all, one, run, tx } from './pg.js';
-import { managedPhotoId } from './profilePhotoRefs.js';
+import { isProfilePhotoRef, managedPhotoId } from './profilePhotoRefs.js';
 import { isAdult } from '../services/eligibility.js';
 
 /**
@@ -15,10 +15,26 @@ type Asset = { user_id: string; content: Uint8Array };
 type VisibleUser = User & { profileVisible?: boolean };
 
 export async function replaceProfilePhotos(userId: string, entries: Entry[]): Promise<string[]> {
+  // One transaction on one connection: the new image bytes, the photo rows and
+  // the avatar column all commit together, so a failure can never leave the
+  // profile pointing at bytes that were rolled back.
   return tx(async (q) => {
-    const current = await db.findUserById(userId);
+    const current = await one<{ avatar: string | null; account_status: string | null }>(
+      'SELECT avatar, account_status FROM users WHERE id = ?',
+      [userId],
+      q
+    );
     if (!current) throw new Error('Profile not found');
-    const existing = new Set(current.photos);
+    if (current.account_status && current.account_status !== 'active') {
+      throw Object.assign(new Error('This profile cannot be updated.'), { status: 409 });
+    }
+    const existing = new Set(
+      (await all<{ url: string }>(
+        'SELECT url FROM profile_photos WHERE user_id = ? ORDER BY display_order ASC',
+        [userId],
+        q
+      )).map((row) => row.url).filter(isProfilePhotoRef)
+    );
     const kept = new Set<string>();
     const now = new Date().toISOString();
 
@@ -41,10 +57,7 @@ export async function replaceProfilePhotos(userId: string, entries: Entry[]): Pr
       photos.push(`/api/profile/photos/${id}/content`);
     }
 
-    await db.setUserPhotos(userId, photos);
-    if (photos.length === 0) {
-      await run("UPDATE users SET avatar = '' WHERE id = ?", [userId], q);
-    }
+    await db.writeUserPhotos(userId, photos, q);
     const activeIds = new Set(photos.map(managedPhotoId));
     const stale = await all<{ id: string }>('SELECT id FROM profile_photo_assets WHERE user_id = ?', [userId], q);
     for (const { id } of stale) {
