@@ -60,6 +60,14 @@ function ChatConversation({ routeId, initialMatchId, activeTopic }: {
   const composerBottomPad = keyboardHeight > 0
     ? keyboardHeight + 8
     : Math.max(insets.bottom, 12) + 8;
+
+  // The composer rises with the keyboard; the list has to follow so the last
+  // message is not left underneath it.
+  useEffect(() => {
+    if (keyboardHeight <= 0) return;
+    const timer = setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 120);
+    return () => clearTimeout(timer);
+  }, [keyboardHeight]);
   const activeMatch = useRef(initialMatchId);
   const me = useRef('');
   const peer = useRef('');
@@ -411,6 +419,9 @@ function ChatConversation({ routeId, initialMatchId, activeTopic }: {
           keyExtractor={(item) => item.id}
           renderItem={renderMessageBubble}
           contentContainerStyle={styles.listContent}
+          style={styles.messageList}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
         />
 
         {/* Icebreaker suggest system */}
@@ -507,8 +518,8 @@ function ChatConversation({ routeId, initialMatchId, activeTopic }: {
         visible={meetModalVisible}
         onRequestClose={() => setMeetModalVisible(false)}
       >
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalCard}>
+        <View style={[styles.modalOverlay, { paddingBottom: keyboardHeight }]}>
+          <View style={[styles.modalCard, styles.meetModalCard]}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Plan a Meetup</Text>
               <TouchableOpacity onPress={() => setMeetModalVisible(false)}>
@@ -516,7 +527,7 @@ function ChatConversation({ routeId, initialMatchId, activeTopic }: {
               </TouchableOpacity>
             </View>
 
-            <ScrollView style={styles.modalBody}>
+            <ScrollView style={styles.modalBody} keyboardShouldPersistTaps="handled">
               {/* Place select */}
               <View style={styles.formGroup}>
                 <Text style={styles.formLabel}>WHERE</Text>
@@ -618,6 +629,8 @@ const styles = StyleSheet.create({
   sharedTopicText: { fontSize: 12.5, lineHeight: 18, color: D.ink2 },
   bannerHighlight: { fontWeight: '700', color: D.pink600 },
   chatContainer: { flex: 1 },
+  messageList: { flex: 1 },
+  meetModalCard: { maxHeight: '88%' },
   listContent: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 12, gap: 10 },
   bubbleWrapper: { maxWidth: '82%' },
   myBubbleWrapper: { alignSelf: 'flex-end', alignItems: 'flex-end' },

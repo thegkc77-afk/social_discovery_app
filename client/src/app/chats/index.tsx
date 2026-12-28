@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, StyleSheet, FlatList, Pressable, ActivityIndicator } from 'react-native';
+import { View, StyleSheet, FlatList, Pressable, ActivityIndicator, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Text, TextInput } from '../../components/ui/AppText';
 import { useRouter } from 'expo-router';
@@ -110,6 +110,8 @@ export default function ChatsIndexScreen() {
         </View>
       ) : filteredConversations.length > 0 ? (
         <FlatList
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
           data={filteredConversations}
           keyExtractor={(item) => item.id}
           renderItem={renderChatItem}
