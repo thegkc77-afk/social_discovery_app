@@ -27,6 +27,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   title: {
+    fontFamily: 'Playfair',
     fontSize: 22,
     fontWeight: '700',
     color: '#EF4444',

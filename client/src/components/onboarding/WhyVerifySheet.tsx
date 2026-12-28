@@ -83,6 +83,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   title: {
+    fontFamily: 'Playfair',
     fontSize: 22,
     fontWeight: '800',
     color: Colors.text,

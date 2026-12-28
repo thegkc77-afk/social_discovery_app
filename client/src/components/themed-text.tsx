@@ -47,6 +47,7 @@ const styles = StyleSheet.create({
     fontWeight: 500,
   },
   title: {
+    fontFamily: 'Playfair',
     fontSize: 48,
     fontWeight: 600,
     lineHeight: 52,

@@ -338,6 +338,7 @@ const styles = StyleSheet.create({
     marginTop: 10,
   },
   searchTitle: {
+    fontFamily: 'Playfair',
     fontSize: 24,
     fontWeight: '800',
     color: Colors.text,
@@ -357,6 +358,7 @@ const styles = StyleSheet.create({
     paddingTop: 72,
   },
   congratsTitle: {
+    fontFamily: 'Playfair',
     fontSize: 34,
     fontWeight: '800',
     color: '#FFFFFF',

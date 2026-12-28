@@ -9,6 +9,7 @@ import Avatar from '../../components/ui/Avatar';
 import { Search, MessageSquare } from 'lucide-react-native';
 import { fetchConversations, ChatConversation } from '../../services/chat';
 import { ensureAuthenticated } from '../../services/auth';
+import { demoChatSummaries, SHOW_DEMO_CHATS } from '../../data/demoChats';
 
 export default function ChatsIndexScreen() {
   const router = useRouter();
@@ -47,6 +48,29 @@ export default function ChatsIndexScreen() {
     const date = new Date(isoString);
     return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   };
+
+  // Sample conversations stand in only when the account has none of its own,
+  // and they never share the list with real ones.
+  const demoChats = !loading && conversations.length === 0 && SHOW_DEMO_CHATS ? demoChatSummaries() : [];
+
+  const renderDemoChat = ({ item }: { item: ReturnType<typeof demoChatSummaries>[number] }) => (
+    <Pressable
+      onPress={() => router.push({ pathname: '/chats/[id]', params: { id: item.id, topic: item.topic } })}
+      style={({ pressed }) => [styles.chatRow, pressed && styles.chatRowPressed]}
+    >
+      <Avatar size={56} />
+      <View style={styles.chatDetails}>
+        <View style={styles.chatHeaderRow}>
+          <Text style={styles.chatName}>{item.name}</Text>
+          <View style={styles.samplePill}><Text style={styles.samplePillText}>Sample</Text></View>
+          <Text style={styles.chatTime}>{item.timeLabel}</Text>
+        </View>
+        <View style={styles.chatMsgRow}>
+          <Text style={styles.chatMsgText} numberOfLines={1}>{item.lastMessage}</Text>
+        </View>
+      </View>
+    </Pressable>
+  );
 
   const renderChatItem = ({ item }: { item: ChatConversation }) => {
     const user = item.otherUser;
@@ -117,6 +141,15 @@ export default function ChatsIndexScreen() {
           renderItem={renderChatItem}
           contentContainerStyle={styles.listContent}
         />
+      ) : demoChats.length > 0 ? (
+        <FlatList
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+          data={demoChats}
+          keyExtractor={(item) => item.id}
+          renderItem={renderDemoChat}
+          contentContainerStyle={styles.listContent}
+        />
       ) : (
         <View style={styles.emptyContainer}>
           <View style={styles.emptyIconCircle}>
@@ -149,6 +182,7 @@ const styles = StyleSheet.create({
     borderBottomColor: Colors.border,
   },
   title: {
+    fontFamily: 'Playfair',
     fontSize: 28,
     fontWeight: '800',
     color: Colors.text,
@@ -218,6 +252,11 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: Colors.text,
   },
+  samplePill: {
+    paddingHorizontal: 7, paddingVertical: 2, borderRadius: 6,
+    backgroundColor: Colors.veryLightPink, marginRight: 6,
+  },
+  samplePillText: { fontSize: 10.5, fontWeight: '600', color: Colors.darkPink },
   chatTime: {
     fontSize: 12,
     color: Colors.textMuted,

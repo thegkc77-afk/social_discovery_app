@@ -359,6 +359,7 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   heading: {
+    fontFamily: 'Playfair',
     fontSize: 32,
     fontWeight: '900',
     color: '#2A1020',

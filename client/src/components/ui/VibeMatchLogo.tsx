@@ -55,10 +55,10 @@ export function VibeMatchWordmark({
 }) {
   return (
     <View style={[{ flexDirection: 'row', alignItems: 'baseline' }, style]}>
-      <Text style={{ fontSize: size, fontWeight: '800', letterSpacing: -1, color: light ? '#FFFFFF' : Colors.text }}>
+      <Text style={{ fontSize: size, fontWeight: '800', fontFamily: 'Playfair', letterSpacing: -0.5, color: light ? '#FFFFFF' : Colors.text }}>
         vibe
       </Text>
-      <Text style={{ fontSize: size, fontWeight: '800', letterSpacing: -1, color: light ? '#FFFFFF' : Colors.pink }}>
+      <Text style={{ fontSize: size, fontWeight: '800', fontFamily: 'Playfair', letterSpacing: -0.5, color: light ? '#FFFFFF' : Colors.pink }}>
         match
       </Text>
     </View>

@@ -115,7 +115,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18, paddingVertical: Platform.OS === 'ios' ? 48 : 24,
   },
   card: { width: '100%', maxWidth: 520, maxHeight: '92%', backgroundColor: '#FFFFFF', borderRadius: 22, padding: 20 },
-  title: { fontSize: 20, fontWeight: '800', color: Colors.text, marginBottom: 6 },
+  title: { fontFamily: 'Playfair', fontSize: 20, fontWeight: '800', color: Colors.text, marginBottom: 6 },
   subtitle: { fontSize: 14, lineHeight: 20, color: Colors.textSecondary, marginBottom: 12 },
   preview: { fontSize: 14, fontStyle: 'italic', color: '#4B3440', backgroundColor: '#FFF1F5', borderRadius: 10, padding: 10, marginBottom: 12 },
   label: { fontSize: 13, fontWeight: '700', color: Colors.textMuted, marginTop: 8, marginBottom: 8, textTransform: 'uppercase', letterSpacing: 0.4 },

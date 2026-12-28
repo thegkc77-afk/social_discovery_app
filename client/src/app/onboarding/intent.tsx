@@ -124,6 +124,7 @@ const styles = StyleSheet.create({
     marginBottom: 24,
   },
   title: {
+    fontFamily: 'Playfair',
     fontSize: 26,
     fontWeight: '800',
     color: Colors.text,

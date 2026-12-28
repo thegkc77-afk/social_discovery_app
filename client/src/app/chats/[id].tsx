@@ -32,6 +32,7 @@ import VerifiedBadge from '../../components/ui/VerifiedBadge';
 import ReportSheet from '../../components/ReportSheet';
 
 import { getUserCache } from '../../utils/storage';
+import { findDemoChat } from '../../data/demoChats';
 import { safeBack, useSafeHardwareBack } from '../../utils/navigation';
 import { useKeyboardHeight } from '../../hooks/use-keyboard-height';
 
@@ -81,6 +82,7 @@ function ChatConversation({ routeId, initialMatchId, activeTopic }: {
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const flatListRef = useRef<FlatList>(null);
   const busySends = useRef(new Set<string>());
+  const [isDemoChat, setIsDemoChat] = useState(false);
   const [meetModalVisible, setMeetModalVisible] = useState(false);
   const [menuVisible, setMenuVisible] = useState(false);
   const [reportTarget, setReportTarget] = useState<{ userId: string; name?: string; messageId?: string; preview?: string } | null>(null);
@@ -160,6 +162,26 @@ function ChatConversation({ routeId, initialMatchId, activeTopic }: {
       }
     };
     const init = async () => {
+      // A sample conversation runs entirely from the local fixture: no match
+      // id, no history request, no polling. Sending appends on the device.
+      const demo = findDemoChat(initialMatchId) || findDemoChat(routeId);
+      if (demo) {
+        if (cancelled) return;
+        setIsDemoChat(true);
+        peer.current = 'demo-peer';
+        setRecipient({ id: 'demo-peer', name: demo.name });
+        demo.messages.forEach((message, index) => {
+          const at = new Date(Date.now() - message.minutesAgo * 60_000).toISOString();
+          mergeMessage({
+            id: `${demo.id}-${index}`,
+            sender: message.sender,
+            text: message.text,
+            time: timeLabel(at),
+            createdAt: at,
+          });
+        });
+        return;
+      }
       const cached = await getUserCache();
       if (cancelled) return;
       me.current = cached?.id || '';
@@ -238,7 +260,7 @@ function ChatConversation({ routeId, initialMatchId, activeTopic }: {
     const now = new Date().toISOString();
     setInputVal('');
     const item: Message = { id, clientMessageId: id, sender: 'me', text: text.trim(), createdAt: now, time: timeLabel(now) };
-    if (DEMO_MODE) mergeMessage(item); else send(item);
+    if (DEMO_MODE || isDemoChat) mergeMessage(item); else send(item);
   };
 
   const handleSendInvite = async () => {
@@ -444,7 +466,7 @@ function ChatConversation({ routeId, initialMatchId, activeTopic }: {
         <View style={[styles.inputArea, { paddingBottom: composerBottomPad }]}>
           <TouchableOpacity
             onPress={() => { setChatError(''); setMeetModalVisible(true); }}
-            disabled={!recipient || DEMO_MODE}
+            disabled={!recipient || DEMO_MODE || isDemoChat}
             style={styles.plusBtn}
           >
             <Plus size={19} color={D.pink600} strokeWidth={2.4} />

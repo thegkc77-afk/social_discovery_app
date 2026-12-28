@@ -46,16 +46,16 @@ export const primaryShadow = Platform.select({
 });
 
 export const T = {
-  display: { fontSize: 25, lineHeight: 30, fontWeight: '700', letterSpacing: -0.55, color: D.ink } as TextStyle,
-  title: { fontSize: 21, lineHeight: 26, fontWeight: '700', letterSpacing: -0.45, color: D.ink } as TextStyle,
-  screenTitle: { fontSize: 20, lineHeight: 26, fontWeight: '700', letterSpacing: -0.4, color: D.ink } as TextStyle,
-  headline: { fontSize: 15.5, lineHeight: 20, fontWeight: '600', letterSpacing: -0.2, color: D.ink } as TextStyle,
+  display: { fontFamily: 'Playfair', fontSize: 25, lineHeight: 30, fontWeight: '700', letterSpacing: -0.55, color: D.ink } as TextStyle,
+  title: { fontFamily: 'Playfair', fontSize: 21, lineHeight: 26, fontWeight: '700', letterSpacing: -0.45, color: D.ink } as TextStyle,
+  screenTitle: { fontFamily: 'Playfair', fontSize: 20, lineHeight: 26, fontWeight: '700', letterSpacing: -0.4, color: D.ink } as TextStyle,
+  headline: { fontFamily: 'Playfair', fontSize: 15.5, lineHeight: 20, fontWeight: '600', letterSpacing: -0.2, color: D.ink } as TextStyle,
   rowTitle: { fontSize: 14.5, lineHeight: 18, fontWeight: '600', letterSpacing: -0.1, color: D.ink } as TextStyle,
   body: { fontSize: 14, lineHeight: 20, fontWeight: '400', color: D.ink2 } as TextStyle,
   small: { fontSize: 12.5, lineHeight: 16, fontWeight: '400', color: D.muted } as TextStyle,
   caption: { fontSize: 11, lineHeight: 14, fontWeight: '500', color: D.muted2 } as TextStyle,
   eyebrow: {
-    fontSize: 11, lineHeight: 14, fontWeight: '700', letterSpacing: 0.82,
+    fontSize: 11, lineHeight: 14, fontWeight: '600', letterSpacing: 0.5,
     textTransform: 'uppercase', color: D.muted,
   } as TextStyle,
 };

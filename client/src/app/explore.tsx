@@ -501,7 +501,7 @@ const styles = StyleSheet.create({
   cardInfoOverlay: { position: 'absolute', bottom: 0, left: 0, right: 0, paddingHorizontal: 18, paddingTop: 90, paddingBottom: 18 },
   nameRow: { flexDirection: 'row', alignItems: 'baseline' },
   userName: { ...T.display, color: '#FFFFFF' },
-  userAge: { fontSize: 25, lineHeight: 30, fontWeight: '600', letterSpacing: -0.55, color: 'rgba(255,255,255,0.92)' },
+  userAge: { fontFamily: 'Playfair', fontSize: 25, lineHeight: 30, fontWeight: '600', letterSpacing: -0.55, color: 'rgba(255,255,255,0.92)' },
   verifiedTick: { fontSize: 18, fontWeight: '700', color: '#FFFFFF' },
   userBio: { fontSize: 14, lineHeight: 20, color: 'rgba(255,255,255,0.9)', marginTop: 4 },
   vibesContainer: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 },

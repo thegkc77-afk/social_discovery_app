@@ -31,6 +31,6 @@ export default function VerificationIntroScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Colors.background },
   content: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 24, paddingHorizontal: 24 },
-  title: { fontSize: 25, fontWeight: '700', color: Colors.text, textAlign: 'center' },
+  title: { fontFamily: 'Playfair', fontSize: 25, fontWeight: '700', color: Colors.text, textAlign: 'center' },
   description: { fontSize: 16, color: Colors.text, textAlign: 'center' },
 });

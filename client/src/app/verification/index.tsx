@@ -246,7 +246,7 @@ export default function FaceCheckScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Colors.background },
   content: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 18, paddingHorizontal: 24 },
-  title: { fontSize: 25, fontWeight: '700', color: Colors.text, textAlign: 'center' },
+  title: { fontFamily: 'Playfair', fontSize: 25, fontWeight: '700', color: Colors.text, textAlign: 'center' },
   description: { fontSize: 16, color: Colors.textSecondary, textAlign: 'center', lineHeight: 22 },
   errorText: { fontSize: 15, color: Colors.darkPink, textAlign: 'center', fontWeight: '600' },
   linkButton: { paddingVertical: 10 },

@@ -60,7 +60,7 @@ const styles = StyleSheet.create({
   },
   headerTitle: { fontSize: 17, fontWeight: '800', color: Colors.text, flex: 1, textAlign: 'center' },
   content: { paddingHorizontal: 20, paddingTop: 20 },
-  title: { fontSize: 24, fontWeight: '800', color: Colors.text, marginBottom: 4 },
+  title: { fontFamily: 'Playfair', fontSize: 24, fontWeight: '800', color: Colors.text, marginBottom: 4 },
   updated: { fontSize: 13, color: Colors.textSecondary, marginBottom: 18 },
   section: { marginBottom: 18 },
   heading: { fontSize: 15, fontWeight: '800', color: Colors.text, marginBottom: 6 },
