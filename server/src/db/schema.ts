@@ -205,6 +205,56 @@ CREATE TABLE IF NOT EXISTS deletion_requests (
   confirmed_at TEXT
 );
 CREATE INDEX IF NOT EXISTS deletion_requests_email_idx ON deletion_requests(email);
+
+-- Active status ("show when I was last active") and the preference tables the
+-- Settings module writes to. Every one cascades from users, so account deletion
+-- removes them without a second cleanup path.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS active_status INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS deletion_reason TEXT DEFAULT '';
+
+CREATE TABLE IF NOT EXISTS matching_preferences (
+  user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  interested_in TEXT[] NOT NULL DEFAULT '{}',
+  min_age INTEGER NOT NULL DEFAULT 18,
+  max_age INTEGER NOT NULL DEFAULT 60,
+  relationship_intent TEXT[] NOT NULL DEFAULT '{}',
+  preferred_interests TEXT[] NOT NULL DEFAULT '{}',
+  preferred_hobbies TEXT[] NOT NULL DEFAULT '{}',
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS dating_preferences (
+  user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  relationship_goals TEXT[] NOT NULL DEFAULT '{}',
+  dating_intentions TEXT[] NOT NULL DEFAULT '{}',
+  connection_type TEXT[] NOT NULL DEFAULT '{}',
+  communication_preferences TEXT[] NOT NULL DEFAULT '{}',
+  lifestyle_preferences TEXT[] NOT NULL DEFAULT '{}',
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS user_profile_tags (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('hobby', 'gaming')),
+  value TEXT NOT NULL,
+  PRIMARY KEY (user_id, kind, value)
+);
+
+CREATE TABLE IF NOT EXISTS user_prompts (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  prompt_key TEXT NOT NULL,
+  answer TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (user_id, prompt_key)
+);
+
+-- The reason a user gave when deleting. No identifier is kept, so this records
+-- why accounts go without retaining anything that points back to a person.
+CREATE TABLE IF NOT EXISTS account_deletions (
+  id TEXT PRIMARY KEY,
+  reason TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
 `;
 
 let schemaReady: Promise<void> | null = null;
