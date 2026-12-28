@@ -92,7 +92,7 @@ export default function SplashScreen() {
           <VibeMatchLogo size={116} />
         </View>
         <VibeMatchWordmark size={40} light style={styles.wordmark} />
-        <Text style={styles.tagline}>Hyperlocal vibes for the next generation</Text>
+        <Text style={styles.tagline}>Meet Nearby. Match Your Vibe.</Text>
       </Animated.View>
       {restoreError ? (
         <View style={{ padding: 20, alignItems: 'center' }}>
@@ -152,11 +152,14 @@ const styles = StyleSheet.create({
     marginTop: 22,
   },
   tagline: {
-    fontSize: 15,
-    color: 'rgba(255,255,255,0.92)',
+    fontSize: 15.5,
+    lineHeight: 21,
+    color: 'rgba(255,255,255,0.94)',
     fontWeight: '500',
-    marginTop: 12,
+    letterSpacing: 0.3,
+    marginTop: 14,
     textAlign: 'center',
+    maxWidth: '86%',
   },
   dots: {
     position: 'absolute',
