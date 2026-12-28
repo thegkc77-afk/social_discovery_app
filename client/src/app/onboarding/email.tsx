@@ -19,7 +19,6 @@ import { setOnboardingCompleted } from '../../utils/storage';
 import { registerPushToken } from '../../services/notifications';
 import { onboardingRoute } from '../../utils/onboarding-route';
 import { useOnboarding } from '../../context/OnboardingContext';
-import { safeBack } from '../../utils/navigation';
 
 const RESEND_SECONDS = 60;
 
@@ -248,12 +247,13 @@ export default function EmailOnboardingScreen() {
     <SafeAreaView style={styles.container}>
       <OnboardingHeader
         progress={3 / 5}
+        // With the intro gone this is the first screen, so the email step has
+        // nowhere to go back to; the code step still backs up to it.
+        hideBack={step === 'input'}
         onBackPress={() => {
           if (step === 'verify') {
             setStep('input');
             setNotice(null);
-          } else {
-            safeBack(router, '/intro');
           }
         }}
       />
