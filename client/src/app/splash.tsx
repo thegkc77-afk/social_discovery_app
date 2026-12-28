@@ -55,7 +55,7 @@ export default function SplashScreen() {
 
     const timer = setTimeout(async () => {
       if (DEMO_MODE) {
-        if (isMounted) router.replace('/talk-now');
+        if (isMounted) router.replace('/explore');
         return;
       }
       try {

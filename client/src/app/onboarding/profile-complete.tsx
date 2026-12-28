@@ -12,7 +12,7 @@ export default function ProfileCompleteScreen() {
   const router = useRouter();
   const handleStartTalking = async () => {
     await setOnboardingCompleted(true);
-    router.replace('/talk-now');
+    router.replace('/explore');
   };
 
   return (
@@ -28,7 +28,7 @@ export default function ProfileCompleteScreen() {
         </Text>
 
 
-        <Button onPress={handleStartTalking} title="Start talking" style={styles.startBtn} />
+        <Button onPress={handleStartTalking} title="Start exploring" style={styles.startBtn} />
       </View>
     </SafeAreaView>
   );

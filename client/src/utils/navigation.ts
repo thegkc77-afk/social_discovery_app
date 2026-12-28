@@ -9,7 +9,7 @@ export type AppRouter = ReturnType<typeof useRouter>;
  * Otherwise replaces the current route with the provided fallback route
  * to prevent unhandled `GO_BACK` errors.
  */
-export function safeBack(router: AppRouter, fallback: Href = '/talk-now'): void {
+export function safeBack(router: AppRouter, fallback: Href = '/explore'): void {
   if (router.canGoBack()) {
     router.back();
   } else {

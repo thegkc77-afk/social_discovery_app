@@ -17,6 +17,7 @@ const ROUTES: Record<OnboardingStep, Href> = {
 };
 
 export function onboardingRoute(progress?: OnboardingProgress): Href {
-  if (progress?.completed === true) return '/talk-now';
+  // Explore is the first screen after sign-in and sign-up; Talk Now is a tab.
+  if (progress?.completed === true) return '/explore';
   return progress?.nextStep && ROUTES[progress.nextStep] ? ROUTES[progress.nextStep] : '/onboarding/profile';
 }
