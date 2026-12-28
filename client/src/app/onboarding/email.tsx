@@ -19,7 +19,7 @@ import { setOnboardingCompleted } from '../../utils/storage';
 import { registerPushToken } from '../../services/notifications';
 import { onboardingRoute } from '../../utils/onboarding-route';
 import { FACE_CHECK_ON_EVERY_SIGN_IN } from '../../config/faceCheck';
-import { readReference } from '../../services/faceReference';
+import { hasPassedFaceCheck } from '../../services/faceReference';
 import { useOnboarding } from '../../context/OnboardingContext';
 
 const RESEND_SECONDS = 60;
@@ -101,19 +101,17 @@ export default function EmailOnboardingScreen() {
     setNotice(null);
   }, [secondsLeft]);
 
-  // Every fresh sign-in runs the on-device face check before the app opens,
-  // when this phone already holds an enrolled face for the profile. A profile
-  // with no enrolment (no usable photo yet) goes straight through.
+  // Every fresh sign-in runs the on-device face check before the app opens.
+  // The check no longer waits for an enrolment to already exist on the phone:
+  // the screen builds the reference from the profile photo itself, so a first
+  // login reaches it too. A pass in this session is what stops it repeating.
   const routeAfterSignIn = async (
     completed: boolean,
     next: Parameters<typeof router.replace>[0],
   ) => {
-    if (FACE_CHECK_ON_EVERY_SIGN_IN && completed) {
-      const reference = await readReference().catch(() => null);
-      if (reference) {
-        router.replace('/verification' as Parameters<typeof router.replace>[0]);
-        return;
-      }
+    if (FACE_CHECK_ON_EVERY_SIGN_IN && completed && !hasPassedFaceCheck()) {
+      router.replace('/verification' as Parameters<typeof router.replace>[0]);
+      return;
     }
     router.replace(next);
   };
