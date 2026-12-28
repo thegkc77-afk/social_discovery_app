@@ -23,7 +23,7 @@ const FAQS: { question: string; answer: string }[] = [
   {
     question: 'What is face verification, and why does it exist?',
     answer:
-      'It is a selfie check that compares your face with your profile photo, so people can trust that a profile belongs to a real person.\n\nNew verification is currently unavailable. If you open the verification screen it will say so, and you can carry on without a verified badge. Nothing in the app requires the badge to browse, chat or match.',
+      'When you sign in, VibeMatch asks for one selfie before the app opens. It compares that selfie with your main profile photo, to confirm the profile really is you.\n\nThe comparison runs on your phone. The selfie is never uploaded and no photo is stored: only a small numerical fingerprint of your profile photo is kept, on this device.\n\nIf it matches, you go straight in. If it does not, you get two more tries with a hint about light and angle. After three tries you can continue without the check and try again at your next sign-in, or change your main photo and start fresh.\n\nOne limit worth knowing: the public "verified" badge is not granted yet. The check confirms you on this phone, but it does not put a badge on your profile, and nothing in the app requires one to browse, chat or match.',
   },
   {
     question: 'How do I report or block someone?',
@@ -38,7 +38,7 @@ const FAQS: { question: string; answer: string }[] = [
   {
     question: 'What about my privacy, and where does my data go?',
     answer:
-      'Your profile and photos are stored in VibeMatch\u2019s own database on our servers. The app carries no advertising SDK, and your data is not sold.\n\nYour location is used to work out who is nearby. Other people only ever see a distance band such as "Within 5 km", never your coordinates. Profiles you hide and people you block are left out of discovery entirely.\n\nYou can hide your profile or change your location at any time from Settings. VibeMatch is for adults: everyone must be 18 or older.',
+      'Your profile and photos are stored in VibeMatch\u2019s own database on our servers. The app carries no advertising SDK, and your data is not sold.\n\nThe selfie check never leaves your phone: the photo you take is compared on the device and then discarded, and only a small fingerprint of your profile photo is kept locally.\n\nYour location is used to work out who is nearby. Other people only ever see a distance band such as "Within 5 km", never your coordinates. Profiles you hide and people you block are left out of discovery entirely.\n\nYou can hide your profile or change your location at any time from Settings. VibeMatch is for adults: everyone must be 18 or older.',
   },
 ];
 
