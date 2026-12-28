@@ -3,7 +3,7 @@ import { View, StyleSheet, TouchableOpacity, Alert, Platform, Linking } from 're
 import { useRouter, useFocusEffect } from 'expo-router';
 import {
   User, Target, Heart, MapPin, Eye, Activity, Bell, Shield, Lock,
-  HelpCircle, Info, FileText, LogOut, Trash2, Mail,
+  HelpCircle, Info, FileText, LogOut, Trash2, Mail, BookOpen,
 } from 'lucide-react-native';
 import { Text } from '../../components/ui/AppText';
 import {
@@ -146,6 +146,12 @@ export default function SettingsHomeScreen() {
       </SettingsSection>
 
       <SettingsSection title="Support">
+        <SettingsRow
+          icon={<BookOpen size={18} color={D.pink} strokeWidth={2.2} />}
+          title="FAQs"
+          subtitle="Quick answers about matches, privacy and your account"
+          onPress={() => router.push('/settings/faq')}
+        />
         <SettingsRow
           icon={<HelpCircle size={18} color={D.pink} strokeWidth={2.2} />}
           title="Help & Support"

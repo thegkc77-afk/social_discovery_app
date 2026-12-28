@@ -104,10 +104,10 @@ export default function EditProfileScreen() {
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images'],
         allowsMultipleSelection: true,
-        selectionLimit: Math.max(1, 6 - photos.length),
+        selectionLimit: Math.max(1, 4 - photos.length),
         quality: 0.85,
       });
-      if (!result.canceled) setPhotos([...photos, ...result.assets].slice(0, 6));
+      if (!result.canceled) setPhotos([...photos, ...result.assets].slice(0, 4));
     } catch {
       setError('Could not open your photos. Try again.');
     }
@@ -215,7 +215,7 @@ export default function EditProfileScreen() {
                 </TouchableOpacity>
               </View>
             ))}
-            {photos.length < 6 ? (
+            {photos.length < 4 ? (
               <TouchableOpacity style={[styles.photoSlot, styles.addPhoto]} onPress={() => { void pickPhotos(); }} accessibilityRole="button">
                 <Camera size={22} color={D.pink} strokeWidth={2} />
                 <Text style={styles.addPhotoText}>Add</Text>
