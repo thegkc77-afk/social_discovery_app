@@ -1,7 +1,7 @@
 export interface Coordinates { latitude: number; longitude: number }
 export type LocationSource = 'gps' | 'manual';
-export const DISCOVERY_RADII = [5, 10, 25, 50] as const;
-export const DEFAULT_RADIUS = DISCOVERY_RADII[0];
+export const DISCOVERY_RADII = [1, 2, 5, 10, 15, 20, 30, 50, 100] as const;
+export const DEFAULT_RADIUS = 5;
 export const MAX_LOCATION_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
 export function parseCoordinates(latitude: unknown, longitude: unknown): Coordinates | null {
@@ -26,7 +26,6 @@ export function distanceKm(a: Coordinates, b: Coordinates): number {
 
 // Expose buckets, not exact point-to-point distances that can be combined to infer coordinates.
 export function privateDistanceLabel(distance: number): string {
-  if (distance < 1) return 'Within 1 km';
-  const band = distance <= 5 ? 5 : distance <= 10 ? 10 : distance <= 25 ? 25 : 50;
+  const band = DISCOVERY_RADII.find((limit) => distance <= limit) ?? DISCOVERY_RADII[DISCOVERY_RADII.length - 1];
   return `Within ${band} km`;
 }

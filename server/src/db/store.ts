@@ -40,6 +40,7 @@ export interface User {
   accountStatus: 'active' | 'suspended' | 'deleted';
   profileVisible?: boolean;
   discoveryRadiusKm?: number;
+  activeStatus?: boolean;
   location?: {
     name: string;
     latitude?: number;
@@ -49,6 +50,33 @@ export interface User {
   } | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface MatchingPreferences {
+  interestedIn: string[];
+  minAge: number;
+  maxAge: number;
+  relationshipIntent: string[];
+  preferredInterests: string[];
+  preferredHobbies: string[];
+}
+
+export interface DatingPreferences {
+  relationshipGoals: string[];
+  datingIntentions: string[];
+  connectionType: string[];
+  communicationPreferences: string[];
+  lifestylePreferences: string[];
+}
+
+export interface ProfileTags {
+  hobbies: string[];
+  gaming: string[];
+}
+
+export interface ProfilePrompt {
+  promptKey: string;
+  answer: string;
 }
 
 export interface TalkNowSession {
@@ -309,6 +337,7 @@ class DatabaseStore {
       accountStatus: row.account_status,
       profileVisible: Boolean(row.profile_visible),
       discoveryRadiusKm: row.discovery_radius_km,
+      activeStatus: row.active_status === undefined || row.active_status === null ? true : Number(row.active_status) !== 0,
       location: loc
         ? {
             name: loc.name,
@@ -488,6 +517,113 @@ class DatabaseStore {
     );
     if (profileVisible === false) await this.cancelTalkNowSession(userId);
     return this.findUserById(userId);
+  }
+
+  public async setActiveStatus(userId: string, active: boolean): Promise<User | undefined> {
+    await run('UPDATE users SET active_status = ?::int WHERE id = ?', [active ? 1 : 0, userId]);
+    return this.findUserById(userId);
+  }
+
+  // --- Settings: matching and dating preferences -------------------------
+  //
+  // Both live in their own table keyed by user, so a partial update only ever
+  // writes the fields it was given and cannot clear unrelated profile columns.
+
+  public async getMatchingPreferences(userId: string): Promise<MatchingPreferences> {
+    const row = await one<any>('SELECT * FROM matching_preferences WHERE user_id = ?', [userId]);
+    return {
+      interestedIn: row?.interested_in ?? [],
+      minAge: row?.min_age ?? 18,
+      maxAge: row?.max_age ?? 60,
+      relationshipIntent: row?.relationship_intent ?? [],
+      preferredInterests: row?.preferred_interests ?? [],
+      preferredHobbies: row?.preferred_hobbies ?? [],
+    };
+  }
+
+  public async setMatchingPreferences(userId: string, patch: Partial<MatchingPreferences>): Promise<MatchingPreferences> {
+    const next = { ...(await this.getMatchingPreferences(userId)), ...patch };
+    await run(
+      `INSERT INTO matching_preferences
+        (user_id, interested_in, min_age, max_age, relationship_intent, preferred_interests, preferred_hobbies, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(user_id) DO UPDATE SET interested_in = excluded.interested_in, min_age = excluded.min_age,
+         max_age = excluded.max_age, relationship_intent = excluded.relationship_intent,
+         preferred_interests = excluded.preferred_interests, preferred_hobbies = excluded.preferred_hobbies,
+         updated_at = excluded.updated_at`,
+      [userId, next.interestedIn, next.minAge, next.maxAge, next.relationshipIntent, next.preferredInterests, next.preferredHobbies, new Date().toISOString()]
+    );
+    return next;
+  }
+
+  public async getDatingPreferences(userId: string): Promise<DatingPreferences> {
+    const row = await one<any>('SELECT * FROM dating_preferences WHERE user_id = ?', [userId]);
+    return {
+      relationshipGoals: row?.relationship_goals ?? [],
+      datingIntentions: row?.dating_intentions ?? [],
+      connectionType: row?.connection_type ?? [],
+      communicationPreferences: row?.communication_preferences ?? [],
+      lifestylePreferences: row?.lifestyle_preferences ?? [],
+    };
+  }
+
+  public async setDatingPreferences(userId: string, patch: Partial<DatingPreferences>): Promise<DatingPreferences> {
+    const next = { ...(await this.getDatingPreferences(userId)), ...patch };
+    await run(
+      `INSERT INTO dating_preferences
+        (user_id, relationship_goals, dating_intentions, connection_type, communication_preferences, lifestyle_preferences, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(user_id) DO UPDATE SET relationship_goals = excluded.relationship_goals,
+         dating_intentions = excluded.dating_intentions, connection_type = excluded.connection_type,
+         communication_preferences = excluded.communication_preferences,
+         lifestyle_preferences = excluded.lifestyle_preferences, updated_at = excluded.updated_at`,
+      [userId, next.relationshipGoals, next.datingIntentions, next.connectionType, next.communicationPreferences, next.lifestylePreferences, new Date().toISOString()]
+    );
+    return next;
+  }
+
+  public async getProfileTags(userId: string): Promise<ProfileTags> {
+    const rows = await all<{ kind: string; value: string }>(
+      'SELECT kind, value FROM user_profile_tags WHERE user_id = ? ORDER BY value',
+      [userId]
+    );
+    return {
+      hobbies: rows.filter((row) => row.kind === 'hobby').map((row) => row.value),
+      gaming: rows.filter((row) => row.kind === 'gaming').map((row) => row.value),
+    };
+  }
+
+  public async setProfileTags(userId: string, kind: 'hobby' | 'gaming', values: string[]): Promise<ProfileTags> {
+    await tx(async (q) => {
+      await run('DELETE FROM user_profile_tags WHERE user_id = ? AND kind = ?', [userId, kind], q);
+      for (const value of values) {
+        await run('INSERT INTO user_profile_tags (user_id, kind, value) VALUES (?, ?, ?)', [userId, kind, value], q);
+      }
+    });
+    return this.getProfileTags(userId);
+  }
+
+  public async getPrompts(userId: string): Promise<ProfilePrompt[]> {
+    const rows = await all<{ prompt_key: string; answer: string }>(
+      'SELECT prompt_key, answer FROM user_prompts WHERE user_id = ? ORDER BY prompt_key',
+      [userId]
+    );
+    return rows.map((row) => ({ promptKey: row.prompt_key, answer: row.answer }));
+  }
+
+  public async setPrompts(userId: string, prompts: ProfilePrompt[]): Promise<ProfilePrompt[]> {
+    await tx(async (q) => {
+      await run('DELETE FROM user_prompts WHERE user_id = ?', [userId], q);
+      const now = new Date().toISOString();
+      for (const prompt of prompts) {
+        await run(
+          'INSERT INTO user_prompts (user_id, prompt_key, answer, updated_at) VALUES (?, ?, ?, ?)',
+          [userId, prompt.promptKey, prompt.answer, now],
+          q
+        );
+      }
+    });
+    return this.getPrompts(userId);
   }
 
   /**
@@ -1159,10 +1295,16 @@ class DatabaseStore {
    * and reports filed against the user are removed too, because they contain
    * the account identifier and the flagged content.
    */
-  public async deleteAccount(userId: string): Promise<boolean> {
+  public async deleteAccount(userId: string, reason = ''): Promise<boolean> {
     const user = await this.findUserById(userId);
     if (!user) return false;
+    const trimmedReason = reason.trim().slice(0, 500);
     return tx(async (q) => {
+      await run(
+        'INSERT INTO account_deletions (id, reason, created_at) VALUES (?, ?, ?)',
+        [uuidv4(), trimmedReason, new Date().toISOString()],
+        q
+      );
       await run('DELETE FROM reports WHERE reporter_id = ? OR reported_user_id = ?', [userId, userId], q);
       if (user.email) {
         const email = user.email.trim().toLowerCase();

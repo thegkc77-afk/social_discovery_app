@@ -1,7 +1,7 @@
 import { getApiBaseUrl } from '../config/api';
 import { getAccessToken } from '../utils/storage';
 
-export type DiscoveryPreferences = { profileVisible: boolean; discoveryRadiusKm: number };
+export type DiscoveryPreferences = { profileVisible: boolean; discoveryRadiusKm: number; activeStatus: boolean };
 
 export async function getDiscoveryPreferences(updates?: Partial<DiscoveryPreferences>): Promise<DiscoveryPreferences> {
   const token = await getAccessToken();

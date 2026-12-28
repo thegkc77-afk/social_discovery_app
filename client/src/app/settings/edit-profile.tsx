@@ -1,0 +1,405 @@
+import React, { useEffect, useState } from 'react';
+import {
+  View, StyleSheet, TouchableOpacity, TextInput as RNTextInput, Modal, ActivityIndicator, Platform,
+} from 'react-native';
+import { useRouter } from 'expo-router';
+import * as ImagePicker from 'expo-image-picker';
+import * as Location from 'expo-location';
+import { Camera, MapPin, Plus, X } from 'lucide-react-native';
+import { Text } from '../../components/ui/AppText';
+import ProfileImage from '../../components/ui/ProfileImage';
+import {
+  SettingsScreen, SettingsSection, SettingsRow, ChipPicker, PrimaryButton, FieldLabel,
+} from '../../components/settings/SettingsUI';
+import { D, R, T, card } from '../../constants/design';
+import {
+  getOwnProfile, getProfileTags, getProfilePrompts, saveProfileTags, saveProfilePrompts,
+  HOBBY_OPTIONS, GAMING_OPTIONS, PROMPT_OPTIONS,
+  type ProfilePrompt,
+} from '../../services/settings';
+import { fetchAvailableInterests, updateBasicProfile, saveUserInterests, saveUserLocation, saveUserPhotos } from '../../services/users';
+import type { ProfilePhotoInput } from '../../services/profilePhotos';
+import { formatLocationName } from '../../utils/location';
+
+const GENDERS = ['Man', 'Woman', 'Non-binary'];
+
+export default function EditProfileScreen() {
+  const router = useRouter();
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  const [name, setName] = useState('');
+  const [day, setDay] = useState('');
+  const [month, setMonth] = useState('');
+  const [year, setYear] = useState('');
+  const [gender, setGender] = useState('');
+  const [bio, setBio] = useState('');
+  const [education, setEducation] = useState('');
+  const [occupation, setOccupation] = useState('');
+  const [photos, setPhotos] = useState<ProfilePhotoInput[]>([]);
+  const [interests, setInterests] = useState<string[]>([]);
+  const [hobbies, setHobbies] = useState<string[]>([]);
+  const [gaming, setGaming] = useState<string[]>([]);
+  const [prompts, setPrompts] = useState<ProfilePrompt[]>([]);
+  const [locationName, setLocationName] = useState('');
+  const [interestCatalog, setInterestCatalog] = useState<string[]>([]);
+
+  const [promptPickerOpen, setPromptPickerOpen] = useState(false);
+  const [locationOpen, setLocationOpen] = useState(false);
+  const [manualCity, setManualCity] = useState('');
+  const [locationBusy, setLocationBusy] = useState(false);
+  const [locationError, setLocationError] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      try {
+        const [profile, tags, savedPrompts, catalog] = await Promise.all([
+          getOwnProfile(),
+          getProfileTags(),
+          getProfilePrompts(),
+          fetchAvailableInterests(),
+        ]);
+        if (!active) return;
+        setName(profile.name || '');
+        const dob = (profile.dateOfBirth || '').split('-');
+        if (dob.length === 3) { setYear(dob[0]); setMonth(dob[1]); setDay(dob[2]); }
+        setGender(profile.gender || '');
+        setBio(profile.bio || '');
+        setEducation(profile.education || '');
+        setOccupation(profile.occupation || '');
+        setPhotos(profile.photos || []);
+        setInterests(profile.interests || []);
+        setHobbies(tags.hobbies || []);
+        setGaming(tags.gaming || []);
+        setPrompts(savedPrompts || []);
+        setLocationName(formatLocationName(profile.location, ''));
+        setInterestCatalog(catalog.map((item) => item.name));
+      } catch (e) {
+        if (active) setError(e instanceof Error ? e.message : 'Could not load your profile.');
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => { active = false; };
+  }, []);
+
+  const toggle = (list: string[], setList: (next: string[]) => void, value: string) => {
+    setList(list.includes(value) ? list.filter((item) => item !== value) : [...list, value]);
+  };
+
+  const pickPhotos = async () => {
+    setError('');
+    try {
+      if (Platform.OS !== 'web') {
+        const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+        if (!permission.granted) { setError('Allow photo access to change your pictures.'); return; }
+      }
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsMultipleSelection: true,
+        selectionLimit: Math.max(1, 6 - photos.length),
+        quality: 0.85,
+      });
+      if (!result.canceled) setPhotos([...photos, ...result.assets].slice(0, 6));
+    } catch {
+      setError('Could not open your photos. Try again.');
+    }
+  };
+
+  const useCurrentLocation = async () => {
+    if (locationBusy) return;
+    setLocationBusy(true);
+    setLocationError('');
+    try {
+      const { status } = await Location.requestForegroundPermissionsAsync();
+      if (status !== 'granted') { setLocationError('Location permission was denied. Enter a city instead.'); return; }
+      const position = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+      const { latitude, longitude } = position.coords;
+      const [place] = await Location.reverseGeocodeAsync({ latitude, longitude });
+      const label = [place?.city || place?.subregion || place?.region, place?.country].filter(Boolean).join(', ') || 'Current location';
+      await saveUserLocation(label, latitude, longitude, 'gps');
+      setLocationName(label);
+      setLocationOpen(false);
+    } catch (e) {
+      setLocationError(e instanceof Error ? e.message : 'Could not get your location.');
+    } finally {
+      setLocationBusy(false);
+    }
+  };
+
+  const saveManualLocation = async () => {
+    const city = manualCity.trim();
+    if (!city || locationBusy) return;
+    setLocationBusy(true);
+    setLocationError('');
+    try {
+      const results = await Location.geocodeAsync(city);
+      const first = results[0];
+      if (!first) { setLocationError('That place could not be found. Try a nearby city name.'); return; }
+      await saveUserLocation(city, first.latitude, first.longitude, 'manual');
+      setLocationName(city);
+      setManualCity('');
+      setLocationOpen(false);
+    } catch (e) {
+      setLocationError(e instanceof Error ? e.message : 'Could not save that location.');
+    } finally {
+      setLocationBusy(false);
+    }
+  };
+
+  const onSave = async () => {
+    if (saving) return;
+    setError('');
+    if (name.trim().length < 2) { setError('Enter your name.'); return; }
+    if (!gender) { setError('Choose a gender.'); return; }
+    if (interests.length > 0 && interests.length < 3) { setError('Pick at least three interests, or none.'); return; }
+
+    setSaving(true);
+    try {
+      const dob = day && month && year ? `${year}-${month}-${day}` : undefined;
+      await updateBasicProfile({
+        name: name.trim(),
+        ...(dob ? { dateOfBirth: dob } : {}),
+        gender,
+        bio,
+        education,
+        occupation,
+      });
+      await saveUserInterests(interests);
+      await saveProfileTags({ hobbies, gaming });
+      await saveProfilePrompts(prompts);
+      const existingUrls = photos.filter((photo): photo is string => typeof photo === 'string');
+      const hasNewUploads = photos.some((photo) => typeof photo !== 'string');
+      if (hasNewUploads || existingUrls.length !== photos.length) {
+        await saveUserPhotos(photos);
+      }
+      router.back();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not save your profile.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const availablePrompts = PROMPT_OPTIONS.filter((option) => !prompts.some((prompt) => prompt.promptKey === option));
+
+  return (
+    <SettingsScreen title="Edit Profile" subtitle="Everything here is saved to your account, never to onboarding.">
+      {loading ? (
+        <View style={styles.loadingWrap}><ActivityIndicator color={D.pink} /><Text style={styles.loading}>Loading your profile...</Text></View>
+      ) : null}
+      {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
+
+      {!loading ? (
+        <>
+          <FieldLabel>Photos</FieldLabel>
+          <View style={styles.photoGrid}>
+            {photos.map((photo, index) => (
+              <View key={typeof photo === 'string' ? photo : photo.uri} style={styles.photoSlot}>
+                <ProfileImage uri={typeof photo === 'string' ? photo : photo.uri} style={styles.photo} />
+                <TouchableOpacity
+                  style={styles.removePhoto}
+                  onPress={() => setPhotos(photos.filter((_, i) => i !== index))}
+                  accessibilityRole="button"
+                  accessibilityLabel="Remove photo"
+                >
+                  <X size={14} color="#FFFFFF" strokeWidth={3} />
+                </TouchableOpacity>
+              </View>
+            ))}
+            {photos.length < 6 ? (
+              <TouchableOpacity style={[styles.photoSlot, styles.addPhoto]} onPress={() => { void pickPhotos(); }} accessibilityRole="button">
+                <Camera size={22} color={D.pink} strokeWidth={2} />
+                <Text style={styles.addPhotoText}>Add</Text>
+              </TouchableOpacity>
+            ) : null}
+          </View>
+
+          <FieldLabel>Name</FieldLabel>
+          <RNTextInput value={name} onChangeText={setName} style={styles.input} placeholder="Your name" placeholderTextColor={D.muted2} />
+
+          <FieldLabel>Date of birth</FieldLabel>
+          <View style={styles.dobRow}>
+            <RNTextInput value={day} onChangeText={setDay} style={[styles.input, styles.dobInput]} keyboardType="number-pad" maxLength={2} placeholder="DD" placeholderTextColor={D.muted2} />
+            <RNTextInput value={month} onChangeText={setMonth} style={[styles.input, styles.dobInput]} keyboardType="number-pad" maxLength={2} placeholder="MM" placeholderTextColor={D.muted2} />
+            <RNTextInput value={year} onChangeText={setYear} style={[styles.input, styles.dobInputWide]} keyboardType="number-pad" maxLength={4} placeholder="YYYY" placeholderTextColor={D.muted2} />
+          </View>
+
+          <FieldLabel>Gender</FieldLabel>
+          <ChipPicker options={GENDERS} selected={gender ? [gender] : []} onToggle={(value) => setGender(value)} />
+
+          <FieldLabel>Bio</FieldLabel>
+          <RNTextInput
+            value={bio}
+            onChangeText={setBio}
+            style={[styles.input, styles.multiline]}
+            multiline
+            maxLength={500}
+            placeholder="A line or two about you"
+            placeholderTextColor={D.muted2}
+          />
+          <Text style={styles.counter}>{bio.length}/500</Text>
+
+          <FieldLabel>Education</FieldLabel>
+          <RNTextInput value={education} onChangeText={setEducation} style={styles.input} maxLength={80} placeholder="Where you study or studied" placeholderTextColor={D.muted2} />
+
+          <FieldLabel>Occupation</FieldLabel>
+          <RNTextInput value={occupation} onChangeText={setOccupation} style={styles.input} maxLength={80} placeholder="What you do" placeholderTextColor={D.muted2} />
+
+          <FieldLabel>Location</FieldLabel>
+          <SettingsSection>
+            <SettingsRow
+              icon={<MapPin size={18} color={D.pink} strokeWidth={2.2} />}
+              title={locationName || 'Add your location'}
+              subtitle="Used for nearby discovery"
+              onPress={() => { setLocationError(''); setLocationOpen(true); }}
+              isLast
+            />
+          </SettingsSection>
+
+          <FieldLabel>Interests</FieldLabel>
+          <Text style={styles.hint}>Pick at least three.</Text>
+          <ChipPicker options={interestCatalog} selected={interests} onToggle={(value) => toggle(interests, setInterests, value)} />
+
+          <FieldLabel>Hobbies</FieldLabel>
+          <ChipPicker options={HOBBY_OPTIONS} selected={hobbies} onToggle={(value) => toggle(hobbies, setHobbies, value)} />
+
+          <FieldLabel>Gaming interests</FieldLabel>
+          <ChipPicker options={GAMING_OPTIONS} selected={gaming} onToggle={(value) => toggle(gaming, setGaming, value)} />
+
+          <FieldLabel>Profile prompts</FieldLabel>
+          <Text style={styles.hint}>Answer up to three. They show on your profile.</Text>
+          <SettingsSection>
+            {prompts.map((prompt, index) => (
+              <View key={prompt.promptKey} style={[styles.promptBlock, index !== prompts.length - 1 && styles.promptBorder]}>
+                <View style={styles.promptHeader}>
+                  <Text style={styles.promptTitle}>{prompt.promptKey}</Text>
+                  <TouchableOpacity onPress={() => setPrompts(prompts.filter((_, i) => i !== index))} accessibilityRole="button" accessibilityLabel="Remove prompt">
+                    <X size={16} color={D.muted} strokeWidth={2.4} />
+                  </TouchableOpacity>
+                </View>
+                <RNTextInput
+                  value={prompt.answer}
+                  onChangeText={(text) => setPrompts(prompts.map((item, i) => (i === index ? { ...item, answer: text } : item)))}
+                  style={[styles.input, styles.multiline]}
+                  multiline
+                  maxLength={300}
+                  placeholder="Your answer"
+                  placeholderTextColor={D.muted2}
+                />
+              </View>
+            ))}
+            {prompts.length < 3 ? (
+              <SettingsRow
+                icon={<Plus size={18} color={D.pink} strokeWidth={2.4} />}
+                title="Add a prompt"
+                onPress={() => setPromptPickerOpen(true)}
+                isLast
+              />
+            ) : null}
+          </SettingsSection>
+
+          <PrimaryButton label="Save Changes" onPress={() => { void onSave(); }} busy={saving} />
+          <TouchableOpacity onPress={() => router.back()} disabled={saving} style={styles.cancelWrap}>
+            <Text style={styles.cancel}>Cancel</Text>
+          </TouchableOpacity>
+        </>
+      ) : null}
+
+      <Modal visible={promptPickerOpen} transparent animationType="fade" onRequestClose={() => setPromptPickerOpen(false)}>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Choose a prompt</Text>
+            {availablePrompts.map((option) => (
+              <TouchableOpacity
+                key={option}
+                style={styles.promptOption}
+                onPress={() => { setPrompts([...prompts, { promptKey: option, answer: '' }]); setPromptPickerOpen(false); }}
+              >
+                <Text style={styles.promptOptionText}>{option}</Text>
+              </TouchableOpacity>
+            ))}
+            <TouchableOpacity onPress={() => setPromptPickerOpen(false)} style={styles.modalCancel}>
+              <Text style={styles.cancel}>Cancel</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
+      <Modal visible={locationOpen} transparent animationType="fade" onRequestClose={() => setLocationOpen(false)}>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Update location</Text>
+            <TouchableOpacity style={styles.locationButton} onPress={() => { void useCurrentLocation(); }} disabled={locationBusy}>
+              {locationBusy ? <ActivityIndicator color={D.pink} /> : <MapPin size={18} color={D.pink} strokeWidth={2.2} />}
+              <Text style={styles.locationButtonText}>Use my current location</Text>
+            </TouchableOpacity>
+            <Text style={styles.modalHint}>or enter a city</Text>
+            <RNTextInput
+              value={manualCity}
+              onChangeText={setManualCity}
+              style={styles.input}
+              placeholder="e.g. Patna"
+              placeholderTextColor={D.muted2}
+            />
+            {locationError ? <Text accessibilityRole="alert" style={styles.error}>{locationError}</Text> : null}
+            <TouchableOpacity style={styles.locationButton} onPress={() => { void saveManualLocation(); }} disabled={locationBusy || !manualCity.trim()}>
+              <Text style={styles.locationButtonText}>Save city</Text>
+            </TouchableOpacity>
+            <TouchableOpacity onPress={() => setLocationOpen(false)} style={styles.modalCancel}>
+              <Text style={styles.cancel}>Cancel</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+    </SettingsScreen>
+  );
+}
+
+const styles = StyleSheet.create({
+  loadingWrap: { alignItems: 'center', paddingVertical: 40 },
+  loading: { ...T.small, marginTop: 10 },
+  error: { ...T.small, color: '#9D174D', marginVertical: 8, marginHorizontal: 4 },
+  hint: { ...T.caption, marginLeft: 4, marginBottom: 2 },
+  input: {
+    borderWidth: 1.2, borderColor: D.line, borderRadius: R.md, backgroundColor: D.surface,
+    paddingHorizontal: 14, paddingVertical: 12, fontSize: 15, color: D.ink,
+  },
+  multiline: { minHeight: 88, textAlignVertical: 'top' },
+  counter: { ...T.caption, textAlign: 'right', marginTop: 4, marginRight: 4 },
+  dobRow: { flexDirection: 'row', gap: 8 },
+  dobInput: { flex: 1 },
+  dobInputWide: { flex: 1.6 },
+  photoGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginBottom: 6 },
+  photoSlot: {
+    width: 96, height: 120, borderRadius: R.md, overflow: 'hidden',
+    backgroundColor: D.pink50, alignItems: 'center', justifyContent: 'center',
+  },
+  photo: { width: '100%', height: '100%' },
+  addPhoto: { borderWidth: 1.4, borderStyle: 'dashed', borderColor: D.pink100 },
+  addPhotoText: { ...T.caption, color: D.pink600, marginTop: 4, fontWeight: '700' },
+  removePhoto: {
+    position: 'absolute', top: 4, right: 4, width: 22, height: 22, borderRadius: 11,
+    backgroundColor: 'rgba(26,17,25,0.72)', alignItems: 'center', justifyContent: 'center',
+  },
+  promptBlock: { paddingVertical: 10 },
+  promptBorder: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: D.line },
+  promptHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 },
+  promptTitle: { ...T.rowTitle, flex: 1, paddingRight: 8 },
+  cancelWrap: { alignItems: 'center', paddingVertical: 16 },
+  cancel: { ...T.small, color: D.muted, fontWeight: '600' },
+  modalBackdrop: { flex: 1, backgroundColor: 'rgba(26,17,25,0.45)', justifyContent: 'center', padding: 22 },
+  modalCard: { ...card, padding: 18 },
+  modalTitle: { ...T.title, marginBottom: 12 },
+  modalHint: { ...T.caption, marginVertical: 10 },
+  promptOption: { paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: D.line },
+  promptOptionText: { ...T.body, color: D.ink },
+  locationButton: {
+    flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12,
+    borderWidth: 1.2, borderColor: D.line, borderRadius: R.md, paddingHorizontal: 14, marginTop: 6,
+  },
+  locationButtonText: { ...T.rowTitle, color: D.pink600 },
+  modalCancel: { alignItems: 'center', paddingTop: 14 },
+});
