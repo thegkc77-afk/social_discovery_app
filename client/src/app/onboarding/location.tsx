@@ -10,9 +10,6 @@ import LocationIllustration from '../../components/onboarding/LocationIllustrati
 import { useOnboarding } from '../../context/OnboardingContext';
 import { completeProfileOnboarding, saveUserLocation } from '../../services/users';
 
-const TOTAL_SEGMENTS = 6;
-const CURRENT_SEGMENT = 1;
-
 export default function LocationOnboardingScreen() {
   const router = useRouter();
   const onboarding = useOnboarding();
@@ -101,19 +98,8 @@ export default function LocationOnboardingScreen() {
         showsVerticalScrollIndicator={false}
         bounces={false}
       >
-        {/* Top Header: Progress Segments & Skip */}
+        {/* Top Header: Skip only; this screen carries no progress indicator */}
         <View style={styles.topHeaderRow}>
-          <View style={styles.segmentsContainer}>
-            {Array.from({ length: TOTAL_SEGMENTS }).map((_, index) => (
-              <View
-                key={index}
-                style={[
-                  styles.segment,
-                  index < CURRENT_SEGMENT ? styles.segmentActive : styles.segmentInactive,
-                ]}
-              />
-            ))}
-          </View>
           <TouchableOpacity
             onPress={handleSkip}
             style={styles.skipButton}
@@ -258,24 +244,8 @@ const styles = StyleSheet.create({
     width: '100%',
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    justifyContent: 'flex-end',
     marginBottom: 20,
-  },
-  segmentsContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  segment: {
-    height: 4,
-    width: 24,
-    borderRadius: 2,
-  },
-  segmentActive: {
-    backgroundColor: Colors.pink,
-  },
-  segmentInactive: {
-    backgroundColor: '#F9CFDD',
   },
   skipButton: {
     paddingVertical: 4,
