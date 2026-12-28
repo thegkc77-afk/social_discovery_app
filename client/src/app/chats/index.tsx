@@ -80,12 +80,8 @@ export default function ChatsIndexScreen() {
         onPress={() => router.push(`/chats/${item.id}`)}
         style={({ pressed }) => [styles.chatRow, pressed && styles.chatRowPressed]}
       >
-        <Avatar
-          source={user?.avatar || undefined}
-          size={56}
-          showOnlineStatus
-          online={true}
-        />
+        {/* Presence is not tracked by the API yet, so no online dot is claimed. */}
+        <Avatar source={user?.avatar || undefined} size={56} />
         <View style={styles.chatDetails}>
           <View style={styles.chatHeaderRow}>
             <Text style={styles.chatName}>{user?.name || 'VibeMatch User'}</Text>

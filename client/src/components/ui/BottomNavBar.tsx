@@ -35,7 +35,7 @@ export default function BottomNavBar() {
   ];
 
   return (
-    <View style={[styles.container, { paddingBottom: Math.max(12, insets.bottom) }]}>
+    <View style={[styles.container, { paddingBottom: Math.max(14, insets.bottom + 10) }]}>
       {navItems.map((item) => {
         const Icon = item.icon;
         // Check if the current route matches the tab route

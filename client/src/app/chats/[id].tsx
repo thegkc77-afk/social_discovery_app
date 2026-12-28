@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { View, StyleSheet, FlatList, Platform, TouchableOpacity, Modal, Alert, Pressable } from 'react-native';
+import { View, StyleSheet, FlatList, Platform, TouchableOpacity, Modal, Alert, Pressable, Keyboard } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text, TextInput } from '../../components/ui/AppText';
 import { useRouter, useLocalSearchParams } from 'expo-router';
@@ -25,6 +25,7 @@ import {
   endMatchSession,
 } from '../../services/chat';
 import { fetchDiscoveryFeed } from '../../services/matching';
+import { fetchPersonProfile } from '../../services/likes';
 import VerifiedBadge from '../../components/ui/VerifiedBadge';
 import ReportSheet from '../../components/ReportSheet';
 
@@ -55,17 +56,26 @@ function ChatConversation({ routeId, initialMatchId, activeTopic }: {
   // composer is padded by the reported keyboard height while it is open and by
   // the navigation-bar inset while it is closed. Either way it sits fully
   // above whatever is at the bottom of the screen.
-  const composerBottomPad = keyboardHeight > 0
-    ? keyboardHeight + 8
+  // Focusing the composer is the reliable moment to re-measure: some devices
+  // report a stale height on the very first open, which left the composer under
+  // the keyboard. Whichever measurement is larger wins.
+  const [focusInset, setFocusInset] = useState(0);
+  const refreshKeyboardInset = () => {
+    const measured = Keyboard.metrics?.()?.height ?? 0;
+    setFocusInset(measured > 0 ? measured : 0);
+  };
+  const effectiveKeyboard = Math.max(keyboardHeight, focusInset);
+  const composerBottomPad = effectiveKeyboard > 0
+    ? effectiveKeyboard + 8
     : Math.max(insets.bottom, 12) + 8;
 
   // The composer rises with the keyboard; the list has to follow so the last
   // message is not left underneath it.
   useEffect(() => {
-    if (keyboardHeight <= 0) return;
+    if (effectiveKeyboard <= 0) return;
     const timer = setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 120);
     return () => clearTimeout(timer);
-  }, [keyboardHeight]);
+  }, [effectiveKeyboard]);
   const activeMatch = useRef(initialMatchId);
   const me = useRef('');
   const peer = useRef('');
@@ -177,6 +187,16 @@ function ChatConversation({ routeId, initialMatchId, activeTopic }: {
         if (found) {
           peer.current = found.id;
           setRecipient({ id: found.id, name: found.name, avatar: found.avatar, verified: found.verificationStatus === 'verified' });
+        } else {
+          // Not on this page of discovery: ask for the profile itself so the
+          // header and the first send do not depend on what Explore happened
+          // to have loaded.
+          try {
+            const person = await fetchPersonProfile(routeId);
+            if (cancelled) return;
+            peer.current = person.id;
+            setRecipient({ id: person.id, name: person.name, avatar: person.avatar, verified: person.verified });
+          } catch { /* the conversation still opens; sending reports its own error */ }
         }
       }
       try {
@@ -305,11 +325,6 @@ function ChatConversation({ routeId, initialMatchId, activeTopic }: {
                 <Text style={styles.headerName}>{recipient.name}</Text>
                 {recipient.verified && <VerifiedBadge size={13} />}
               </View>
-              <View style={styles.onlineRow}>
-                <View style={styles.onlineDotSmall} />
-                <Text style={styles.onlineTextSmall}>Online now</Text>
-              </View>
-
             </View>
           </View>
         )}
@@ -317,13 +332,6 @@ function ChatConversation({ routeId, initialMatchId, activeTopic }: {
         <TouchableOpacity onPress={() => setMenuVisible(true)} style={styles.menuBtn}>
           <MoreVertical size={19} color={D.ink} />
         </TouchableOpacity>
-      </View>
-
-      {/* Shared Topic Banner */}
-      <View style={styles.sharedTopicBanner}>
-        <Text style={styles.sharedTopicText}>
-          <Text style={styles.bannerHighlight}>Icebreaker:</Text> You both love {String(activeTopic).toLowerCase()}. Ask what their favourite {String(activeTopic).toLowerCase()} spot is.
-        </Text>
       </View>
 
       {/* Message List */}
@@ -366,6 +374,8 @@ function ChatConversation({ routeId, initialMatchId, activeTopic }: {
               style={styles.chatInput}
               maxLength={2000}
               multiline
+              onFocus={refreshKeyboardInset}
+              onBlur={() => setFocusInset(0)}
             />
           </View>
 
@@ -436,19 +446,10 @@ const styles = StyleSheet.create({
   headerNameWrapper: { flex: 1 },
   headerNameRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   headerName: { ...T.headline, fontSize: 15 },
-  onlineRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },
-  onlineDotSmall: { width: 6, height: 6, borderRadius: 3, backgroundColor: D.green },
-  onlineTextSmall: { fontSize: 11.5, lineHeight: 14, color: D.muted, fontWeight: '500' },
   menuBtn: {
     width: 36, height: 36, borderRadius: R.pill, alignItems: 'center', justifyContent: 'center',
     backgroundColor: D.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: D.line,
   },
-  sharedTopicBanner: {
-    marginHorizontal: 16, marginTop: 12, padding: 12, borderRadius: R.md,
-    backgroundColor: D.pink50, borderWidth: StyleSheet.hairlineWidth, borderColor: D.pink100,
-  },
-  sharedTopicText: { fontSize: 12.5, lineHeight: 18, color: D.ink2 },
-  bannerHighlight: { fontWeight: '700', color: D.pink600 },
   chatContainer: { flex: 1 },
   messageList: { flex: 1 },
   listContent: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 12, gap: 10 },

@@ -273,7 +273,9 @@ export default function TalkNowScreen() {
         <View style={styles.topicSelectedSection}>
           <Text style={styles.talkingAboutLabel}>Talking about...</Text>
           <View style={styles.selectedPillContainer}>
-            <Text style={styles.selectedPillText}>{selectedTopic}</Text>
+            <Text style={styles.selectedPillText}>
+              {topics.find((option) => option.id === selectedTopic)?.label || selectedTopic}
+            </Text>
           </View>
         </View>
 

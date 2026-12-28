@@ -9,22 +9,53 @@ import { Keyboard, Platform } from 'react-native';
  * the screen stays where it is and ends up behind the keyboard. Padding by the
  * height the keyboard reports is what keeps a bottom-anchored composer or sheet
  * above it.
+ *
+ * The show event is not always enough on its own: on a cold screen it can fire
+ * before the layout settles and report a height of 0, which left the composer
+ * under the keyboard until the next open. After every show the height is
+ * re-read a few times so the composer lands above the keyboard the first time.
  */
+const RECHECK_DELAYS_MS = [80, 200, 450];
+
 export function useKeyboardHeight(): number {
-  const [height, setHeight] = useState(0);
+  // A screen can open while the keyboard is already up (returning from another
+  // screen), and no show event fires then. Start from whatever the keyboard
+  // reports right now.
+  const [height, setHeight] = useState(() => Keyboard.metrics?.()?.height ?? 0);
 
   useEffect(() => {
     const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
     const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    let timers: ReturnType<typeof setTimeout>[] = [];
 
-    const onShow = Keyboard.addListener(showEvent, (event) => {
-      setHeight(event.endCoordinates?.height ?? 0);
-    });
-    const onHide = Keyboard.addListener(hideEvent, () => setHeight(0));
+    const clearTimers = () => {
+      timers.forEach(clearTimeout);
+      timers = [];
+    };
+
+    const readMetrics = () => {
+      const measured = Keyboard.metrics?.()?.height ?? 0;
+      if (measured > 0) setHeight(measured);
+    };
+
+    const onShow = (event: { endCoordinates?: { height?: number } }) => {
+      const reported = event.endCoordinates?.height ?? 0;
+      setHeight(reported);
+      clearTimers();
+      timers = RECHECK_DELAYS_MS.map((delay) => setTimeout(readMetrics, delay));
+    };
+    const onHide = () => {
+      clearTimers();
+      setHeight(0);
+    };
+
+    const onShowListener = Keyboard.addListener(showEvent, onShow);
+    const onHideListener = Keyboard.addListener(hideEvent, onHide);
 
     return () => {
-      onShow.remove();
-      onHide.remove();
+      clearTimers();
+      onShowListener.remove();
+      onHideListener.remove();
     };
   }, []);
 

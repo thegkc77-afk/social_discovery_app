@@ -1,7 +1,7 @@
 import React, { useCallback, useRef, useState } from 'react';
 import { ActivityIndicator, StyleSheet, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { CheckCircle2, Shield, ShieldAlert } from 'lucide-react-native';
 import { Text } from '../../components/ui/AppText';
@@ -28,6 +28,13 @@ type Phase = 'intro' | 'camera' | 'processing' | 'passed' | 'blocked';
 
 export default function FaceCheckScreen() {
   const router = useRouter();
+  // Onboarding sends people here on the way to its last step; a signed-in
+  // session lands on Explore. Nothing about this screen depends on the badge
+  // endpoint: the check itself runs on the phone either way.
+  const params = useLocalSearchParams();
+  const nextRoute = typeof params.next === 'string' && params.next.startsWith('/')
+    ? params.next
+    : '/explore';
   const [permission, requestPermission] = useCameraPermissions();
   const [phase, setPhase] = useState<Phase>('intro');
   const [message, setMessage] = useState('');
@@ -40,13 +47,13 @@ export default function FaceCheckScreen() {
 
   const finish = useCallback(() => {
     markFaceCheckPassed();
-    router.replace('/explore');
-  }, [router]);
+    router.replace(nextRoute as Parameters<typeof router.replace>[0]);
+  }, [router, nextRoute]);
 
   const skip = useCallback(() => {
     markFaceCheckPassed();
-    router.replace('/explore');
-  }, [router]);
+    router.replace(nextRoute as Parameters<typeof router.replace>[0]);
+  }, [router, nextRoute]);
 
   /**
    * The main profile photo, from the cached user first and from the profile
