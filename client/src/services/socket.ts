@@ -89,19 +89,6 @@ export interface HttpChatMessage {
   seq?: number;
 }
 
-export interface HttpMeetupInvite {
-  id: string;
-  matchId: string;
-  proposedBy: string;
-  recipientId: string;
-  place: string;
-  date: string;
-  time: string;
-  note?: string;
-  status: 'PENDING' | 'ACCEPTED' | 'DECLINED' | 'CANCELLED';
-  createdAt: string;
-}
-
 /** Poll cadence while a chat screen is open. */
 export const CHAT_POLL_INTERVAL_MS = 4000;
 
@@ -120,7 +107,6 @@ interface ChatPayload {
   message?: string;
   data?: unknown;
   cursor?: number;
-  meetups?: HttpMeetupInvite[];
 }
 
 async function chatRequest(method: 'GET' | 'POST', path: string, body?: unknown): Promise<ChatPayload> {
@@ -154,7 +140,6 @@ export const fetchChatHistory = async (matchId: string, limit = 100) => {
   const messages = Array.isArray(payload.data) ? (payload.data as HttpChatMessage[]) : [];
   return {
     messages,
-    meetups: Array.isArray(payload.meetups) ? payload.meetups : [],
     cursor: Number(payload.cursor) || (messages.length ? Number(messages[messages.length - 1].seq) || 0 : 0),
   };
 };
@@ -168,7 +153,6 @@ export const fetchChatUpdates = async (matchId: string, afterSeq: number, limit 
   );
   return {
     messages: Array.isArray(payload.data) ? (payload.data as HttpChatMessage[]) : [],
-    meetups: Array.isArray(payload.meetups) ? payload.meetups : [],
     cursor: Number(payload.cursor ?? from) || 0,
   };
 };

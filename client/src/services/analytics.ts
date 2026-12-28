@@ -8,7 +8,6 @@ export type MobileScreenName =
   | 'CHAT'
   | 'SOCIAL_FEED'
   | 'STORY_VIEWER'
-  | 'MEETUP'
   | 'SAFETY_CENTER';
 
 class MobileAnalyticsService {

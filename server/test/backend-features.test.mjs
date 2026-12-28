@@ -95,7 +95,7 @@ check('the new cursor moved forward', fresh.json.cursor > cursor, `cursor=${fres
 const badPoll = await call('GET', `/api/matches/${match.id}/messages?afterSeq=-5`, aliceToken);
 check('a bad cursor is rejected', badPoll.status === 400);
 
-check('a poll also carries the meetups', Array.isArray(fresh.json?.meetups), `meetups=${typeof fresh.json?.meetups}`);
+check('message responses carry no meetups any more', !('meetups' in (fresh.json || {})), `keys=${Object.keys(fresh.json || {}).join(',')}`);
 
 // --- starting a conversation over HTTP ------------------------------------
 // Without a socket the app has no way to create a match on its first message,

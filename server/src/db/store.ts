@@ -112,19 +112,6 @@ export interface Message {
   seq?: number;
 }
 
-export interface MeetProposal {
-  id: string;
-  matchId: string;
-  proposedBy: string;
-  recipientId: string;
-  place: string;
-  date: string;
-  time: string;
-  note?: string;
-  status: 'PENDING' | 'ACCEPTED' | 'DECLINED' | 'CANCELLED';
-  createdAt: string;
-}
-
 export interface FeedPost {
   id: string;
   userId: string;
@@ -1164,7 +1151,6 @@ class DatabaseStore {
 
   public async endMatch(matchId: string): Promise<boolean> {
     const changed = await run("UPDATE matches SET status = 'ended' WHERE id = ?", [matchId]);
-    await run("UPDATE meet_proposals SET status = 'CANCELLED' WHERE match_id = ? AND status = 'PENDING'", [matchId]);
     return changed > 0;
   }
 
@@ -1248,61 +1234,6 @@ class DatabaseStore {
     return row ? this.mapMessage(row) : null;
   }
 
-  public async createMeetProposal(proposal: MeetProposal): Promise<MeetProposal> {
-    await run(
-      `INSERT INTO meet_proposals (id, match_id, proposed_by, recipient_id, place, date, time, note, status, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [
-        proposal.id,
-        proposal.matchId,
-        proposal.proposedBy,
-        proposal.recipientId,
-        proposal.place,
-        proposal.date,
-        proposal.time,
-        proposal.note || '',
-        proposal.status || 'PENDING',
-        proposal.createdAt,
-      ]
-    );
-
-    return proposal;
-  }
-
-  public async getMeetProposalsForMatch(matchId: string): Promise<MeetProposal[]> {
-    const rows = await all<any>('SELECT * FROM meet_proposals WHERE match_id = ? ORDER BY created_at DESC', [matchId]);
-    return rows.map((row) => this.mapMeetProposal(row));
-  }
-
-  private mapMeetProposal(row: any): MeetProposal {
-    return {
-      id: row.id, matchId: row.match_id, proposedBy: row.proposed_by, recipientId: row.recipient_id,
-      place: row.place, date: row.date, time: row.time, note: row.note, status: row.status,
-      createdAt: row.created_at,
-    };
-  }
-
-  public async updateMeetProposal(
-    matchId: string,
-    proposalId: string,
-    actorId: string,
-    status: Exclude<MeetProposal['status'], 'PENDING'>
-  ): Promise<MeetProposal | null> {
-    const ownerColumn = status === 'CANCELLED' ? 'proposed_by' : 'recipient_id';
-    const proposal = await one<any>(
-      `SELECT * FROM meet_proposals WHERE id = ? AND match_id = ? AND ${ownerColumn} = ?`,
-      [proposalId, matchId, actorId]
-    );
-    if (!proposal) return null;
-    if (proposal.status === status) return this.mapMeetProposal(proposal);
-    const updated = await one<any>(
-      `UPDATE meet_proposals SET status = ?
-       WHERE id = ? AND match_id = ? AND ${ownerColumn} = ? AND status = 'PENDING' RETURNING *`,
-      [status, proposalId, matchId, actorId]
-    );
-    return updated ? this.mapMeetProposal(updated) : null;
-  }
-
   public async blockUser(blockerId: string, blockedId: string): Promise<void> {
     const now = new Date().toISOString();
     await tx(async (q) => {
@@ -1314,12 +1245,6 @@ class DatabaseStore {
       await run(
         `UPDATE matches SET status = 'ended' WHERE status = 'active'
          AND ((user_a_id = ? AND user_b_id = ?) OR (user_a_id = ? AND user_b_id = ?))`,
-        [blockerId, blockedId, blockedId, blockerId],
-        q
-      );
-      await run(
-        `UPDATE meet_proposals SET status = 'CANCELLED' WHERE status = 'PENDING'
-         AND ((proposed_by = ? AND recipient_id = ?) OR (proposed_by = ? AND recipient_id = ?))`,
         [blockerId, blockedId, blockedId, blockerId],
         q
       );

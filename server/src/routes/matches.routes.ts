@@ -1,5 +1,4 @@
 import { Router, Response } from 'express';
-import { v4 as uuidv4 } from 'uuid';
 import { db } from '../db/store.js';
 import { notifyUser } from '../socket/index.js';
 import { authMiddleware, AuthenticatedRequest } from '../middleware/auth.js';
@@ -125,14 +124,12 @@ router.get('/:id/messages', async (req: AuthenticatedRequest, res: Response) => 
     }
     const fresh = await db.getMessagesAfter(matchId, afterSeq, limit);
     const cursor = fresh.length ? Number(fresh[fresh.length - 1].seq) : afterSeq;
-    // Meetups travel with every poll too: a proposal sent while the screen is
-    // open has no socket to arrive on, and the client de-duplicates by id.
-    return res.json({ success: true, data: fresh, cursor, meetups: await db.getMeetProposalsForMatch(matchId) });
+    return res.json({ success: true, data: fresh, cursor });
   }
 
   const messages = await db.getMessagesForMatch(matchId, limit);
   const cursor = messages.length ? Number(messages[messages.length - 1].seq) : 0;
-  return res.json({ success: true, data: messages, cursor, meetups: await db.getMeetProposalsForMatch(matchId) });
+  return res.json({ success: true, data: messages, cursor });
 });
 
 /**
@@ -199,61 +196,6 @@ router.post('/:id/block', async (req: AuthenticatedRequest, res: Response) => {
   await db.blockUser(req.user.id, otherId);
 
   return res.json({ success: true, message: 'User blocked' });
-});
-
-router.post('/:id/invite', async (req: AuthenticatedRequest, res: Response) => {
-  if (!req.user) return res.status(401).json({ success: false });
-  const matchId = req.params.id as string;
-  const recipientId = await requirePeer(req, res);
-  if (!recipientId) return;
-  const { place, date, time, note } = req.body || {};
-  const dateValid = typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) &&
-    Number.isFinite(Date.parse(date)) && new Date(date).toISOString().slice(0, 10) === date;
-  if (typeof place !== 'string' || !place.trim() || place.length > 160 || !dateValid ||
-      typeof time !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time) ||
-      (note !== undefined && (typeof note !== 'string' || note.length > 500))) {
-    return res.status(400).json({ success: false, message: 'Provide a place, date (YYYY-MM-DD) and time (HH:MM).' });
-  }
-  if ((await db.getMeetProposalsForMatch(matchId)).some((item) => item.status === 'PENDING' && item.proposedBy === req.user!.id)) {
-    return res.status(409).json({ success: false, message: 'You already have a pending meetup invitation.' });
-  }
-
-  const proposal = await db.createMeetProposal({
-    id: uuidv4(),
-    matchId,
-    proposedBy: req.user.id,
-    recipientId,
-    place: place.trim(),
-    date: date.trim(),
-    time: time.trim(),
-    note: note || '',
-    status: 'PENDING',
-    createdAt: new Date().toISOString(),
-  });
-
-  notifyUser(recipientId, 'chat:meetup', proposal);
-  notifyUser(req.user!.id, 'chat:meetup', proposal);
-  return res.json({ success: true, data: proposal });
-});
-
-router.patch('/:id/invite/:proposalId', async (req: AuthenticatedRequest, res: Response) => {
-  const peerId = await requirePeer(req, res);
-  if (!peerId) return;
-  const { status } = req.body || {};
-  if (status !== 'ACCEPTED' && status !== 'DECLINED' && status !== 'CANCELLED') {
-    return res.status(400).json({ success: false, message: 'Invalid meetup status.' });
-  }
-  const matchId = String(req.params.id);
-  const proposalId = String(req.params.proposalId);
-  const existing = (await db.getMeetProposalsForMatch(matchId)).find(item => item.id === proposalId);
-  if (!existing || (status === 'CANCELLED' ? existing.proposedBy : existing.recipientId) !== req.user!.id) {
-    return res.status(403).json({ success: false, message: 'You cannot change this invitation.' });
-  }
-  const proposal = await db.updateMeetProposal(matchId, proposalId, req.user!.id, status);
-  if (!proposal) return res.status(409).json({ success: false, message: 'This invitation has already been resolved.' });
-  notifyUser(req.user!.id, 'chat:meetup', proposal);
-  notifyUser(peerId, 'chat:meetup', proposal);
-  return res.json({ success: true, data: proposal });
 });
 
 export default router;

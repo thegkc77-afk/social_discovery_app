@@ -53,22 +53,6 @@ export interface ChatMessage {
   deliveredAt?: string;
 }
 
-export interface MeetupInviteDetails {
-  place: string;
-  date: string;
-  time: string;
-  note?: string;
-}
-
-export interface MeetupInvite extends MeetupInviteDetails {
-  id: string;
-  matchId: string;
-  proposedBy: string;
-  recipientId: string;
-  status: 'PENDING' | 'ACCEPTED' | 'DECLINED' | 'CANCELLED';
-  createdAt: string;
-}
-
 async function chatRequest(method: string, path: string, body?: unknown) {
   const token = await getAccessToken();
   if (!token) throw new Error('Sign in again to open this conversation.');
@@ -82,24 +66,17 @@ async function chatRequest(method: string, path: string, body?: unknown) {
   return result;
 }
 
-export const fetchConversationMessages = async (matchId: string, page = 1, limit = 50):
-  Promise<{ messages: ChatMessage[]; meetups: MeetupInvite[] }> => {
+export const fetchConversationMessages = async (matchId: string, page = 1, limit = 50): Promise<ChatMessage[]> => {
   if (DEMO_MODE) {
     const partnerId = matchId.replace('demo-match-', '');
     const partner = DEMO_USERS[Math.max(0, parseInt(partnerId, 10) - 1) || 0] || DEMO_USERS[0];
-    return { messages: demoApiMessages(partner.id), meetups: [] };
+    return demoApiMessages(partner.id);
   }
   const result = await chatRequest('GET', `${encodeURIComponent(matchId)}/messages?page=${page}&limit=${limit}`);
-  return { messages: Array.isArray(result.data) ? result.data : [], meetups: Array.isArray(result.meetups) ? result.meetups : [] };
+  return Array.isArray(result.data) ? result.data : [];
 };
 
 export const endMatchSession = (matchId: string) => chatRequest('PATCH', `${encodeURIComponent(matchId)}/end`);
-
-export const saveMeetupInvite = async (matchId: string, invite: MeetupInviteDetails): Promise<MeetupInvite> =>
-  (await chatRequest('POST', `${encodeURIComponent(matchId)}/invite`, invite)).data;
-export const updateMeetupInvite = async (matchId: string, proposalId: string, status: Exclude<MeetupInvite['status'], 'PENDING'>):
-  Promise<MeetupInvite> =>
-  (await chatRequest('PATCH', `${encodeURIComponent(matchId)}/invite/${encodeURIComponent(proposalId)}`, { status })).data;
 
 export interface BlockedUser { id: string; name: string }
 

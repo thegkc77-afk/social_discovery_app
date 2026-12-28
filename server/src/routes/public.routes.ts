@@ -90,7 +90,7 @@ router.get('/delete-account', async (_req: Request, res: Response) => {
       <h1>Delete your VibeMatch account</h1>
       <p class="meta">This page works without the app, for anyone who can no longer sign in.</p>
       <p>Enter the email address you used for VibeMatch. We will send a confirmation link to that address. Opening the link deletes the account and everything attached to it.</p>
-      <p class="note">Deleting your account removes your profile, photos, interests, saved location, matches, messages, meetup invitations, notification tokens, and the reports you filed. It cannot be undone.</p>
+      <p class="note">Deleting your account removes your profile, photos, interests, saved location, matches, messages, notification tokens, and the reports you filed. It cannot be undone.</p>
       <form method="post" action="/delete-account">
         <label for="email">Email address</label>
         <input id="email" name="email" type="email" required maxlength="254" autocomplete="email" placeholder="you@example.com">
@@ -186,7 +186,7 @@ router.get('/delete-account/confirm', async (req: Request, res: Response) => {
       ? 'Your VibeMatch account and its data have been deleted.'
       : 'There was no VibeMatch account for that email address, so there was nothing left to delete.'}</div>
     <p style="margin-top:16px">Removed: profile details, photos, interests, saved location, matches, messages,
-    meetup invitations, notification tokens and the reports you filed.</p>
+    notification tokens and the reports you filed.</p>
     <p class="meta">You can create a new account at any time. Thank you for trying VibeMatch.</p></div>`));
 });
 

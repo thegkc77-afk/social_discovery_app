@@ -24,7 +24,7 @@ export const TERMS_SECTIONS: LegalSection[] = [
     heading: '2. Your account',
     paragraphs: [
       'You sign in with a one-time code sent to your email address. Keep access to that email address secure, because anyone who can read your email can sign in to your account.',
-      'You can delete your account at any time from Settings, or from the public deletion page if you can no longer sign in. Deleting your account removes your profile, photos, interests, location, matches, messages, meetup invitations and reports you filed.',
+      'You can delete your account at any time from Settings, or from the public deletion page if you can no longer sign in. Deleting your account removes your profile, photos, interests, location, matches, messages and reports you filed.',
     ],
   },
   {
@@ -76,14 +76,14 @@ export const PRIVACY_SECTIONS: LegalSection[] = [
       'Account: your email address, and the date and time you accepted these terms.',
       'Profile: your first name, date of birth, gender, bio, occupation and education if you add them, your photos, your interests and what you are looking for.',
       'Location: the place you pick or your device location, stored as a place name plus latitude and longitude. Other users only ever see a coarse distance such as "Within 5 km", never your coordinates.',
-      'Activity: your matches, messages, meetup invitations, blocks and the reports you file.',
+      'Activity: your matches, messages, blocks and the reports you file.',
       'Device: a push notification token if you allow notifications.',
     ],
   },
   {
     heading: '2. Why we use it',
     paragraphs: [
-      'To sign you in, to build your profile, to show you people within the distance you chose, to run chats and meetups, to send the notifications you asked for, and to review reports.',
+      'To sign you in, to build your profile, to show you people within the distance you chose, to run chats, to send the notifications you asked for, and to review reports.',
       'We do not sell your data and we do not use it for advertising.',
     ],
   },
@@ -106,7 +106,7 @@ export const PRIVACY_SECTIONS: LegalSection[] = [
   {
     heading: '5. How long we keep it',
     paragraphs: [
-      'Profile and chat data stays until you delete your account. Deleting your account removes your profile, photos, location, matches, messages, meetups and the reports you filed.',
+      'Profile and chat data stays until you delete your account. Deleting your account removes your profile, photos, location, matches, messages and the reports you filed.',
       'One-time sign-in codes expire after a few minutes. Notification tokens are removed when you sign out or delete your account.',
     ],
   },

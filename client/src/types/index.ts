@@ -6,14 +6,6 @@ export interface Message {
   createdAt?: string;
   clientMessageId?: string;
   delivery?: 'pending' | 'sent' | 'delivered' | 'failed';
-  isInvite?: boolean;
-  inviteDetails?: {
-    place: string;
-    date: string;
-    time: string;
-    note: string;
-    status: 'pending' | 'accepted' | 'declined' | 'cancelled';
-  };
 }
 
 export type VerificationStatus =

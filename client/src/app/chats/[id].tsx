@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { View, StyleSheet, FlatList, Platform, TouchableOpacity, Modal, ScrollView, Alert, Pressable } from 'react-native';
+import { View, StyleSheet, FlatList, Platform, TouchableOpacity, Modal, Alert, Pressable } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text, TextInput } from '../../components/ui/AppText';
 import { useRouter, useLocalSearchParams } from 'expo-router';
@@ -8,7 +8,7 @@ import { Colors, Gradients } from '../../constants/theme';
 import { D, R, T, card, cardShadow } from '../../constants/design';
 import Avatar from '../../components/ui/Avatar';
 import Button from '../../components/ui/Button';
-import { ArrowLeft, Send, Plus, MoreVertical, MapPin, Calendar, Clock, X } from 'lucide-react-native';
+import { ArrowLeft, Send, MoreVertical } from 'lucide-react-native';
 import {
   CHAT_POLL_INTERVAL_MS,
   fetchChatHistory,
@@ -19,12 +19,9 @@ import {
 import { type Message } from '../../types';
 import { DEMO_MODE } from '../../config/demo';
 import {
-  saveMeetupInvite,
   fetchConversations,
   blockUser,
-  updateMeetupInvite,
   type ChatMessage,
-  type MeetupInvite,
   endMatchSession,
 } from '../../services/chat';
 import { fetchDiscoveryFeed } from '../../services/matching';
@@ -83,15 +80,8 @@ function ChatConversation({ routeId, initialMatchId, activeTopic }: {
   const flatListRef = useRef<FlatList>(null);
   const busySends = useRef(new Set<string>());
   const [isDemoChat, setIsDemoChat] = useState(false);
-  const [meetModalVisible, setMeetModalVisible] = useState(false);
   const [menuVisible, setMenuVisible] = useState(false);
   const [reportTarget, setReportTarget] = useState<{ userId: string; name?: string; messageId?: string; preview?: string } | null>(null);
-  const [meetBusy, setMeetBusy] = useState(false);
-  const meetLocked = useRef(false);
-  const [meetPlace, setMeetPlace] = useState('');
-  const [meetDate, setMeetDate] = useState('');
-  const [meetTime, setMeetTime] = useState('');
-  const [meetNote, setMeetNote] = useState('');
   const icebreakerText = `Hey! What do you enjoy most about ${activeTopic.toLowerCase()}?`;
 
   const mergeMessage = useCallback((incoming: Message) => {
@@ -100,8 +90,7 @@ function ChatConversation({ routeId, initialMatchId, activeTopic }: {
       const related = (item: Message) => item.id === incoming.id ||
         (incoming.clientMessageId && item.clientMessageId === incoming.clientMessageId && item.sender === incoming.sender);
       const existing = items.find(related);
-      if ((existing?.delivery === 'delivered' && incoming.delivery === 'sent') ||
-          (existing?.isInvite && existing.inviteDetails?.status !== 'pending' && incoming.inviteDetails?.status === 'pending')) {
+      if (existing?.delivery === 'delivered' && incoming.delivery === 'sent') {
         return items;
       }
       return [...items.filter((item) => !related(item)), incoming]
@@ -120,14 +109,6 @@ function ChatConversation({ routeId, initialMatchId, activeTopic }: {
       delivery: sentByMe ? (message.deliveredAt ? 'delivered' : 'sent') : undefined,
     });
   }, [mergeMessage]);
-  const showMeetup = useCallback((invite: MeetupInvite) => mergeMessage({
-    id: invite.id, sender: invite.proposedBy === me.current ? 'me' : 'them', text: '',
-    time: timeLabel(invite.createdAt), createdAt: invite.createdAt, isInvite: true,
-    inviteDetails: {
-      place: invite.place, date: invite.date, time: invite.time, note: invite.note ?? '',
-      status: invite.status.toLowerCase() as NonNullable<Message['inviteDetails']>['status'],
-    },
-  }), [mergeMessage]);
   useEffect(() => {
     mounted.current = true;
     generation.current++;
@@ -145,7 +126,6 @@ function ChatConversation({ routeId, initialMatchId, activeTopic }: {
       const response = await fetchChatHistory(target);
       if (cancelled || activeMatch.current !== target) return;
       response.messages.forEach(showMessage);
-      response.meetups.forEach(showMeetup);
       if (response.cursor > cursorRef.current) cursorRef.current = response.cursor;
     };
     const poll = async () => {
@@ -156,7 +136,6 @@ function ChatConversation({ routeId, initialMatchId, activeTopic }: {
         if (cancelled || activeMatch.current !== target) return;
         if (response.cursor > cursorRef.current) cursorRef.current = response.cursor;
         response.messages.forEach(showMessage);
-        response.meetups.forEach(showMeetup);
       } catch {
         // A missed poll is not a chat error; the next tick retries.
       }
@@ -217,7 +196,7 @@ function ChatConversation({ routeId, initialMatchId, activeTopic }: {
         pollRef.current = null;
       }
     };
-  }, [initialMatchId, routeId, showMeetup, showMessage]);
+  }, [initialMatchId, routeId, showMessage]);
 
   useEffect(() => {
     const timer = setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 150);
@@ -263,28 +242,6 @@ function ChatConversation({ routeId, initialMatchId, activeTopic }: {
     if (DEMO_MODE || isDemoChat) mergeMessage(item); else send(item);
   };
 
-  const handleSendInvite = async () => {
-    if (meetLocked.current) return;
-    if (!activeMatch.current) { setChatError('Send a message before proposing a meetup.'); return; }
-    meetLocked.current = true;
-    setMeetBusy(true);
-    setChatError('');
-    try {
-      showMeetup(await saveMeetupInvite(activeMatch.current, { place: meetPlace, date: meetDate, time: meetTime, note: meetNote }));
-      setMeetModalVisible(false);
-      setMeetPlace(''); setMeetDate(''); setMeetTime(''); setMeetNote('');
-    } catch (error) { setChatError(error instanceof Error ? error.message : 'Could not send invitation.'); }
-    finally { meetLocked.current = false; setMeetBusy(false); }
-  };
-  const changeInvite = async (id: string, status: Exclude<MeetupInvite['status'], 'PENDING'>) => {
-    if (meetLocked.current || !activeMatch.current) return;
-    meetLocked.current = true;
-    setMeetBusy(true);
-    setChatError('');
-    try { showMeetup(await updateMeetupInvite(activeMatch.current, id, status)); }
-    catch (error) { setChatError(error instanceof Error ? error.message : 'Could not update invitation.'); }
-    finally { meetLocked.current = false; setMeetBusy(false); }
-  };
   const confirmAction = (action: 'block' | 'end') => {
     const label = action === 'block' ? 'Block user' : 'End chat';
     const run = async () => {
@@ -303,70 +260,6 @@ function ChatConversation({ routeId, initialMatchId, activeTopic }: {
   const renderMessageBubble = ({ item }: { item: Message }) => {
     const isMe = item.sender === 'me';
     
-    if (item.isInvite && item.inviteDetails) {
-      const details = item.inviteDetails;
-      return (
-        <View style={[styles.bubbleWrapper, isMe ? styles.myBubbleWrapper : styles.theirBubbleWrapper]}>
-          <View style={styles.inviteCard}>
-            <View style={styles.inviteCardHeader}>
-              <Calendar size={15} color={Colors.pink} />
-              <Text style={styles.inviteCardTitle}>Meetup invitation</Text>
-            </View>
-            
-            <View style={styles.inviteDetailRow}>
-              <MapPin size={13} color={Colors.textSecondary} />
-              <Text style={styles.inviteDetailText}>{details.place}</Text>
-            </View>
-            <View style={styles.inviteDetailRow}>
-              <Clock size={13} color={Colors.textSecondary} />
-              <Text style={styles.inviteDetailText}>{details.date} · {details.time}</Text>
-            </View>
-            {details.note ? (
-              <Text style={styles.inviteNote}>&quot;{details.note}&quot;</Text>
-            ) : null}
-
-            {details.status === 'pending' ? (
-              isMe ? (
-                <View>
-                  <Text style={styles.statusPendingLabel}>Awaiting response</Text>
-                  <TouchableOpacity disabled={meetBusy} onPress={() => changeInvite(item.id, 'CANCELLED')}><Text>Cancel invitation</Text></TouchableOpacity>
-                </View>
-              ) : (
-                <View style={styles.inviteActions}>
-                  <TouchableOpacity
-                    disabled={meetBusy}
-                    onPress={() => changeInvite(item.id, 'ACCEPTED')}
-                    style={[styles.inviteActionBtn, styles.acceptBtn]}
-                  >
-                    <LinearGradient
-                      colors={Gradients.brand}
-                      start={{ x: 0, y: 0 }}
-                      end={{ x: 1, y: 0 }}
-                      style={StyleSheet.absoluteFill}
-                    />
-                    <Text style={styles.acceptText}>Accept</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    disabled={meetBusy}
-                    onPress={() => changeInvite(item.id, 'DECLINED')}
-                    style={[styles.inviteActionBtn, styles.declineBtn]}
-                  >
-                    <Text style={styles.declineText}>Decline</Text>
-                  </TouchableOpacity>
-                </View>
-              )
-            ) : (
-              <View style={[styles.inviteStatusBadge, details.status === 'accepted' ? styles.statusAccepted : styles.statusDeclined]}>
-                <Text style={[styles.inviteStatusBadgeText, details.status === 'accepted' ? styles.statusAcceptedText : styles.statusDeclinedText]}>
-                  {details.status === 'accepted' ? '✓ Invitation Accepted' : details.status === 'cancelled' ? 'Invitation Cancelled' : '✗ Invitation Declined'}
-                </Text>
-              </View>
-            )}
-          </View>
-        </View>
-      );
-    }
-
     return (
       <View style={[styles.bubbleWrapper, isMe ? styles.myBubbleWrapper : styles.theirBubbleWrapper]}>
         <Pressable
@@ -464,14 +357,6 @@ function ChatConversation({ routeId, initialMatchId, activeTopic }: {
 
         {/* Input area */}
         <View style={[styles.inputArea, { paddingBottom: composerBottomPad }]}>
-          <TouchableOpacity
-            onPress={() => { setChatError(''); setMeetModalVisible(true); }}
-            disabled={!recipient || DEMO_MODE || isDemoChat}
-            style={styles.plusBtn}
-          >
-            <Plus size={19} color={D.pink600} strokeWidth={2.4} />
-          </TouchableOpacity>
-          
           <View style={styles.textInputWrapper}>
             <TextInput
               placeholder="Type a message..."
@@ -509,7 +394,6 @@ function ChatConversation({ routeId, initialMatchId, activeTopic }: {
       <Modal transparent animationType="fade" visible={menuVisible} onRequestClose={() => setMenuVisible(false)}>
         <View style={styles.modalOverlay}>
           <View style={styles.modalCard}>
-            <Button title="Propose Meetup" disabled={DEMO_MODE || !recipient} onPress={() => { setMenuVisible(false); setChatError(''); setMeetModalVisible(true); }} />
             <Button title="Report User" disabled={DEMO_MODE || !recipient} onPress={() => {
               if (!peer.current) return;
               setMenuVisible(false);
@@ -533,91 +417,6 @@ function ChatConversation({ routeId, initialMatchId, activeTopic }: {
         />
       ) : null}
 
-      {/* Plan Meetup Modal */}
-      <Modal
-        animationType="slide"
-        transparent={true}
-        visible={meetModalVisible}
-        onRequestClose={() => setMeetModalVisible(false)}
-      >
-        <View style={[styles.modalOverlay, { paddingBottom: keyboardHeight }]}>
-          <View style={[styles.modalCard, styles.meetModalCard]}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Plan a Meetup</Text>
-              <TouchableOpacity onPress={() => setMeetModalVisible(false)}>
-                <X size={24} color={Colors.textSecondary} />
-              </TouchableOpacity>
-            </View>
-
-            <ScrollView style={styles.modalBody} keyboardShouldPersistTaps="handled">
-              {/* Place select */}
-              <View style={styles.formGroup}>
-                <Text style={styles.formLabel}>WHERE</Text>
-                <View style={styles.formInputWrapper}>
-                  <MapPin size={18} color={Colors.pink} />
-                  <TextInput
-                    value={meetPlace}
-                    placeholder="Public meeting place"
-                    onChangeText={setMeetPlace}
-                    style={styles.formInput}
-                  />
-                </View>
-              </View>
-
-              {/* Date select */}
-              <View style={styles.formGroup}>
-                <Text style={styles.formLabel}>DATE</Text>
-                <View style={styles.formInputWrapper}>
-                  <Calendar size={18} color={Colors.pink} />
-                  <TextInput
-                    value={meetDate}
-                    placeholder="YYYY-MM-DD"
-                    onChangeText={setMeetDate}
-                    style={styles.formInput}
-                  />
-                </View>
-              </View>
-
-              {/* Time select */}
-              <View style={styles.formGroup}>
-                <Text style={styles.formLabel}>TIME</Text>
-                <View style={styles.formInputWrapper}>
-                  <Clock size={18} color={Colors.pink} />
-                  <TextInput
-                    value={meetTime}
-                    placeholder="HH:MM (24-hour local time)"
-                    onChangeText={setMeetTime}
-                    style={styles.formInput}
-                  />
-                </View>
-              </View>
-
-              {/* Notes input */}
-              <View style={styles.formGroup}>
-                <Text style={styles.formLabel}>NOTE (OPTIONAL)</Text>
-                <View style={styles.formInputWrapper}>
-                  <TextInput
-                    value={meetNote}
-                    onChangeText={setMeetNote}
-                    placeholder="E.g. Let's grab coffee!"
-                    placeholderTextColor={Colors.textMuted}
-                    style={[styles.formInput, { paddingLeft: 0 }]}
-                  />
-                </View>
-              </View>
-            </ScrollView>
-
-            {chatError ? <Text accessibilityRole="alert">{chatError}</Text> : null}
-            <Button
-              onPress={handleSendInvite}
-              loading={meetBusy}
-              disabled={meetBusy}
-              title="Send meetup invitation"
-              style={styles.modalSubmitBtn}
-            />
-          </View>
-        </View>
-      </Modal>
     </SafeAreaView>
   );
 }
@@ -652,7 +451,6 @@ const styles = StyleSheet.create({
   bannerHighlight: { fontWeight: '700', color: D.pink600 },
   chatContainer: { flex: 1 },
   messageList: { flex: 1 },
-  meetModalCard: { maxHeight: '88%' },
   listContent: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 12, gap: 10 },
   bubbleWrapper: { maxWidth: '82%' },
   myBubbleWrapper: { alignSelf: 'flex-end', alignItems: 'flex-end' },
@@ -681,10 +479,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row', alignItems: 'flex-end', gap: 8, paddingHorizontal: 14, paddingTop: 10,
     backgroundColor: D.surface, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: D.line,
   },
-  plusBtn: {
-    width: 40, height: 40, borderRadius: R.pill, alignItems: 'center', justifyContent: 'center',
-    backgroundColor: D.pink50,
-  },
   textInputWrapper: { flex: 1 },
   chatInput: {
     minHeight: 44, maxHeight: 110, borderRadius: R.md, paddingHorizontal: 14, paddingTop: 10, paddingBottom: 10,
@@ -698,34 +492,4 @@ const styles = StyleSheet.create({
   sendBtnDisabled: { backgroundColor: D.pink50 },
   modalOverlay: { flex: 1, backgroundColor: 'rgba(26,17,25,0.45)', justifyContent: 'center', paddingHorizontal: 20 },
   modalCard: { ...card, padding: 18, gap: 10 },
-  modalHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 },
-  modalTitle: { ...T.headline },
-  modalBody: { gap: 12 },
-  formGroup: { gap: 6 },
-  formLabel: { ...T.eyebrow },
-  formInputWrapper: {},
-  formInput: {
-    borderWidth: 1.5, borderColor: D.pink100, borderRadius: R.md, paddingHorizontal: 12, paddingVertical: 11,
-    fontSize: 14, color: D.ink, backgroundColor: D.surface,
-  },
-  modalSubmitBtn: {},
-  inviteCard: { ...card, padding: 14, marginTop: 2, maxWidth: '92%' },
-  inviteCardHeader: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 8 },
-  inviteCardTitle: { ...T.rowTitle },
-  inviteDetailRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 3 },
-  inviteDetailText: { ...T.small },
-  inviteNote: { ...T.small, fontStyle: 'italic', marginTop: 8 },
-  inviteActions: { flexDirection: 'row', gap: 10, marginTop: 12 },
-  inviteActionBtn: { flex: 1, height: 38, borderRadius: R.pill, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
-  acceptBtn: { backgroundColor: D.pink },
-  acceptText: { color: '#FFFFFF', fontSize: 13.5, fontWeight: '700' },
-  declineBtn: { backgroundColor: D.surface, borderWidth: 1.5, borderColor: D.pink100 },
-  declineText: { color: D.pink600, fontSize: 13.5, fontWeight: '700' },
-  statusPendingLabel: { ...T.small, marginTop: 10 },
-  inviteStatusBadge: { marginTop: 12, paddingVertical: 7, paddingHorizontal: 12, borderRadius: R.pill, alignSelf: 'flex-start' },
-  inviteStatusBadgeText: { fontSize: 12, fontWeight: '600' },
-  statusAccepted: { backgroundColor: '#E7F6EF' },
-  statusAcceptedText: { color: D.green },
-  statusDeclined: { backgroundColor: D.pink50 },
-  statusDeclinedText: { color: D.muted },
 });
