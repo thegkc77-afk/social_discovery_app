@@ -259,7 +259,7 @@ const styles = StyleSheet.create({
   cameraLink: { paddingVertical: 6 },
   cameraLinkText: { color: Colors.white, fontSize: 15, fontWeight: '700', textDecorationLine: 'underline' },
   processingOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 12,
