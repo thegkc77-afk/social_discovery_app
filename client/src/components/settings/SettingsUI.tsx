@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, type ViewStyle } from 'react-native';
+import { View, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, KeyboardAvoidingView, Platform, type ViewStyle } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, type Href } from 'expo-router';
 import { ArrowLeft, ChevronRight } from 'lucide-react-native';
@@ -7,6 +7,7 @@ import { Text } from '../ui/AppText';
 import ToggleSwitch from '../ui/ToggleSwitch';
 import { D, R, T, card, cardShadow } from '../../constants/design';
 import { safeBack, useSafeHardwareBack } from '../../utils/navigation';
+import { useKeyboardHeight } from '../../hooks/use-keyboard-height';
 
 /** Shared shell for every Settings screen: header, back handling, scroll body. */
 export function SettingsScreen({
@@ -23,6 +24,7 @@ export function SettingsScreen({
   footer?: React.ReactNode;
 }) {
   const router = useRouter();
+  const keyboardHeight = useKeyboardHeight();
   useSafeHardwareBack(router, fallback);
 
   return (
@@ -41,8 +43,12 @@ export function SettingsScreen({
         <Text accessibilityRole="header" style={styles.headerTitle}>{title}</Text>
         <View style={{ width: 40 }} />
       </View>
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
       <ScrollView
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[styles.scrollContent, keyboardHeight > 0 && { paddingBottom: 44 + keyboardHeight }]}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
@@ -50,6 +56,7 @@ export function SettingsScreen({
         {children}
         {footer}
       </ScrollView>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
@@ -233,6 +240,7 @@ export function FieldLabel({ children }: { children: React.ReactNode }) {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: D.bg },
+  flex: { flex: 1 },
   header: {
     height: 56,
     flexDirection: 'row',

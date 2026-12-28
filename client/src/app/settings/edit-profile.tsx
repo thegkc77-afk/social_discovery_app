@@ -17,7 +17,7 @@ import {
   HOBBY_OPTIONS, GAMING_OPTIONS, PROMPT_OPTIONS,
   type ProfilePrompt,
 } from '../../services/settings';
-import { fetchAvailableInterests, updateBasicProfile, saveUserInterests, saveUserLocation, saveUserPhotos } from '../../services/users';
+import { fetchAvailableInterests, fetchAvailableIntents, updateBasicProfile, saveUserInterests, saveUserIntents, saveUserLocation, saveUserPhotos } from '../../services/users';
 import type { ProfilePhotoInput } from '../../services/profilePhotos';
 import { formatLocationName } from '../../utils/location';
 
@@ -44,6 +44,8 @@ export default function EditProfileScreen() {
   const [prompts, setPrompts] = useState<ProfilePrompt[]>([]);
   const [locationName, setLocationName] = useState('');
   const [interestCatalog, setInterestCatalog] = useState<string[]>([]);
+  const [intents, setIntents] = useState<string[]>([]);
+  const [intentCatalog, setIntentCatalog] = useState<string[]>([]);
 
   const [promptPickerOpen, setPromptPickerOpen] = useState(false);
   const [locationOpen, setLocationOpen] = useState(false);
@@ -55,11 +57,12 @@ export default function EditProfileScreen() {
     let active = true;
     void (async () => {
       try {
-        const [profile, tags, savedPrompts, catalog] = await Promise.all([
+        const [profile, tags, savedPrompts, catalog, intentsAvailable] = await Promise.all([
           getOwnProfile(),
           getProfileTags(),
           getProfilePrompts(),
           fetchAvailableInterests(),
+          fetchAvailableIntents(),
         ]);
         if (!active) return;
         setName(profile.name || '');
@@ -76,6 +79,8 @@ export default function EditProfileScreen() {
         setPrompts(savedPrompts || []);
         setLocationName(formatLocationName(profile.location, ''));
         setInterestCatalog(catalog.map((item) => item.name));
+        setIntents(profile.intents || []);
+        setIntentCatalog(intentsAvailable.map((item) => item.name));
       } catch (e) {
         if (active) setError(e instanceof Error ? e.message : 'Could not load your profile.');
       } finally {
@@ -167,6 +172,7 @@ export default function EditProfileScreen() {
         education,
         occupation,
       });
+      if (intents.length > 0) await saveUserIntents(intents);
       await saveUserInterests(interests);
       await saveProfileTags({ hobbies, gaming });
       await saveProfilePrompts(prompts);
@@ -258,6 +264,10 @@ export default function EditProfileScreen() {
               isLast
             />
           </SettingsSection>
+
+          <FieldLabel>Looking for</FieldLabel>
+          <Text style={styles.hint}>What you want from VibeMatch.</Text>
+          <ChipPicker options={intentCatalog} selected={intents} onToggle={(value) => toggle(intents, setIntents, value)} />
 
           <FieldLabel>Interests</FieldLabel>
           <Text style={styles.hint}>Pick at least three.</Text>
