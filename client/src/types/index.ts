@@ -58,5 +58,7 @@ export interface User {
   connectionIntents?: string[];
   talkNowAvailable?: boolean;
   verified?: boolean;
+  /** True when the signed-in user has already liked this person. */
+  liked?: boolean;
 }
 

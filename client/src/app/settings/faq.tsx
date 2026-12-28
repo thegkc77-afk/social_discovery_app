@@ -13,7 +13,7 @@ const FAQS: { question: string; answer: string }[] = [
   {
     question: 'How does VibeMatch work, and how does a match happen?',
     answer:
-      'Explore shows people near you who are inside your discovery distance and have not hidden their profile. When someone catches your eye, tap Say Hello or the heart: that opens a chat with them straight away, so a conversation starts the moment either of you says hello. There is no waiting for a mutual like.\n\nTalk Now works differently. It pairs you with someone who is free right now and picked the same topic as you, within your distance, and that pairing lasts up to 15 minutes.\n\nPassing only hides that card until you refresh. Blocking is the permanent option.',
+      'Explore shows people near you who are inside your discovery distance and have not hidden their profile. Tap the heart on a card to like someone. They get a notification, and when they like you back you both match and the chat opens. Until you have both liked each other no chat opens, so nobody can message you without your yes.\n\nLikes and matches collect behind the heart in the Explore header, with a badge for anything new, and the same alert arrives as a push when the app is closed.\n\nTalk Now works differently. It pairs you with someone who is free right now and picked the same topic as you, within your distance, and that pairing lasts up to 15 minutes. If nobody is on your topic you can switch to General Talk instead of waiting.\n\nPassing only hides that card until you refresh. Blocking is the permanent option.',
   },
   {
     question: 'How do I change my photos or my profile details?',
@@ -33,7 +33,7 @@ const FAQS: { question: string; answer: string }[] = [
   {
     question: 'What happens when I delete my account?',
     answer:
-      'Settings, then Delete Account. It lists exactly what will go, asks why you are leaving (optional), and emails a 6-digit code to your address. Typing that code and confirming deletes the account.\n\nThat removes your profile, photos, bio, interests, hobbies, prompts, matches, messages, discovery and dating preferences, saved location, notification tokens and blocks. It cannot be undone. The same email can sign up again later as a brand new account. Logging out is not deletion.',
+      'Settings, then Delete Account. It lists exactly what will go, asks why you are leaving (optional), and emails a 6-digit code to your address. Typing that code and confirming deletes the account.\n\nThat removes your profile, photos, bio, interests, hobbies, prompts, likes, matches, messages, discovery and dating preferences, saved location, notification tokens and blocks. It cannot be undone. The same email can sign up again later as a brand new account. Logging out is not deletion.',
   },
   {
     question: 'What about my privacy, and where does my data go?',

@@ -12,7 +12,7 @@ import { User } from '../data/mockData';
 import { getUserCache } from '../utils/storage';
 import { getLocationName } from '../utils/location';
 
-import { cancelTalkNowSession } from '../services/talkNow';
+import { acknowledgeTalkNowMatch, cancelTalkNowSession, getTalkNowStatus } from '../services/talkNow';
 import { connectSocket, getSocket } from '../services/socket';
 import { safeBack, useSafeHardwareBack } from '../utils/navigation';
 
@@ -26,8 +26,10 @@ export default function MatchScreen() {
   const matchedUserIdParam = (params.userId as string) || '';
   const [currentMatchId, setCurrentMatchId] = useState(matchId);
 
-  const [status, setStatus] = useState<'searching' | 'matched'>(matchId ? 'matched' : 'searching');
+  const [status, setStatus] = useState<'searching' | 'matched' | 'expired'>(matchId ? 'matched' : 'searching');
   const [myAvatar, setMyAvatar] = useState('');
+  const [expiresAt, setExpiresAt] = useState<string>((params.expiresAt as string) || '');
+  const [secondsLeft, setSecondsLeft] = useState<number>(0);
 
   useEffect(() => {
     getUserCache().then((cached) => {
@@ -180,6 +182,68 @@ export default function MatchScreen() {
     };
   }, [matchId, matchedUserIdParam, status, topic, radarScale1, radarOpacity1, radarScale2, radarOpacity2, matchedOpacity, matchedScale]);
 
+  // A socket is not attached in production, so the waiting screen asks the
+  // server directly: this is how a later match appears, and how the screen
+  // stops spinning once the 15 minutes are gone.
+  useEffect(() => {
+    if (status !== 'searching') return;
+    let cancelled = false;
+
+    const poll = async () => {
+      try {
+        const result = await getTalkNowStatus();
+        if (cancelled || !result?.success) return;
+        const data = result.data;
+        if (data?.matched) {
+          await acknowledgeTalkNowMatch();
+          if (cancelled) return;
+          setCurrentMatchId(data.matched.matchId);
+          setMatchedUser({
+            id: data.matched.userId,
+            name: data.matched.name,
+            age: 0,
+            bio: `Matched on ${data.matched.topic}!`,
+            avatar: data.matched.avatar,
+            distance: data.matched.distance,
+            location: '',
+            online: false,
+            vibes: [data.matched.topic],
+            likes: 0,
+            commentsCount: 0,
+            hasLiked: false,
+            verificationStatus: data.matched.verified ? 'verified' : 'unverified',
+            verified: data.matched.verified,
+            messages: [],
+          } as User);
+          setStatus('matched');
+          return;
+        }
+        if (data?.searching && data.session?.expiresAt) setExpiresAt(data.session.expiresAt);
+        if (!data?.searching) setStatus('expired');
+      } catch {
+        // A missed poll is not a failure; the next one retries.
+      }
+    };
+
+    void poll();
+    const timer = setInterval(() => { void poll(); }, 4000);
+    return () => { cancelled = true; clearInterval(timer); };
+  }, [status]);
+
+  // Countdown for the search window; when it reaches zero the search is over.
+  useEffect(() => {
+    if (status !== 'searching') return;
+    const tick = () => {
+      if (!expiresAt) return;
+      const left = Math.round((Date.parse(expiresAt) - Date.now()) / 1000);
+      setSecondsLeft(Math.max(0, left));
+      if (left <= 0) setStatus('expired');
+    };
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [status, expiresAt]);
+
   const handleStartChat = () => {
     const targetId = matchedUser?.id || matchedUserIdParam || 'partner';
     router.replace({
@@ -198,7 +262,37 @@ export default function MatchScreen() {
           style={StyleSheet.absoluteFill}
         />
       )}
-      {status === 'searching' ? (
+      {status === 'expired' ? (
+        <View style={styles.searchingContent}>
+          <View style={styles.radarContainer}>
+            <View style={styles.radarCenter}>
+              <Sparkles size={36} color={Colors.textMuted} />
+            </View>
+          </View>
+          <View style={styles.textSection}>
+            <Text style={styles.searchTitle}>No one joined in time</Text>
+            <Text style={styles.searchSubtitle}>
+              Nobody was free to talk about {topic} in the last 15 minutes. Try again, or pick another topic.
+            </Text>
+          </View>
+          <View style={styles.expiredActions}>
+            <TouchableOpacity
+              style={styles.expiredPrimary}
+              onPress={() => router.replace('/talk-now')}
+              activeOpacity={0.85}
+            >
+              <Text style={styles.expiredPrimaryText}>Search again</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.expiredSecondary}
+              onPress={() => safeBack(router, '/talk-now')}
+              activeOpacity={0.7}
+            >
+              <Text style={styles.expiredSecondaryText}>Back</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      ) : status === 'searching' ? (
         <View style={styles.searchingContent}>
           <TouchableOpacity onPress={() => { void cancelTalkNowSession(); safeBack(router, '/talk-now'); }} style={styles.backButton}>
             <ArrowLeft size={22} color={Colors.text} />
@@ -226,6 +320,11 @@ export default function MatchScreen() {
           <View style={styles.textSection}>
             <Text style={styles.searchTitle}>Finding your vibe...</Text>
             <Text style={styles.searchSubtitle}>Looking for people who want to talk about {topic}</Text>
+            {secondsLeft > 0 ? (
+              <Text style={styles.searchCountdown}>
+                {Math.floor(secondsLeft / 60)}:{String(secondsLeft % 60).padStart(2, '0')} left
+              </Text>
+            ) : null}
           </View>
         </View>
       ) : (
@@ -284,6 +383,14 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: Colors.background,
   },
+  searchCountdown: { fontSize: 12.5, fontWeight: '600', color: Colors.textMuted, marginTop: 8 },
+  expiredActions: { width: '100%', paddingHorizontal: 32, gap: 10, marginTop: 28 },
+  expiredPrimary: {
+    backgroundColor: Colors.pink, paddingVertical: 15, borderRadius: 999, alignItems: 'center',
+  },
+  expiredPrimaryText: { color: '#FFFFFF', fontSize: 15, fontWeight: '700' },
+  expiredSecondary: { paddingVertical: 12, alignItems: 'center' },
+  expiredSecondaryText: { color: Colors.textMuted, fontSize: 14, fontWeight: '600' },
   searchingContent: {
     flex: 1,
     alignItems: 'center',

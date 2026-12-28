@@ -15,7 +15,6 @@ import {
   MapPin,
   Sparkles,
   Zap,
-  MessageCircle,
   Heart,
   X,
   UserX,
@@ -23,6 +22,7 @@ import {
   Flag,
 } from 'lucide-react-native';
 import { fetchDiscoverySnapshot, fetchIntentOptions } from '../services/matching';
+import { fetchUnreadNotificationCount, sendLike } from '../services/likes';
 import { User } from '../data/mockData';
 import { blockUser } from '../services/chat';
 import ReportSheet from '../components/ReportSheet';
@@ -46,6 +46,10 @@ export default function DiscoverScreen() {
 
   const [locationRequired, setLocationRequired] = useState(false);
   const [feedError, setFeedError] = useState('');
+  // Likes live here so a card flips to "Liked" the moment the server accepts it.
+  const [likedIds, setLikedIds] = useState<Set<string>>(new Set());
+  const [likingId, setLikingId] = useState('');
+  const [unreadLikes, setUnreadLikes] = useState(0);
   const loadFeed = useCallback(async () => {
     const requestId = ++discoveryRequest.current;
     setFeedError('');
@@ -56,6 +60,7 @@ export default function DiscoverScreen() {
       ]);
       if (requestId !== discoveryRequest.current) return;
       setUsers(result.users);
+      setLikedIds(new Set(result.users.filter((user) => user.liked).map((user) => user.id)));
       setMoods(result.moods);
       if (options) setIntentOptions(options);
       setLocationRequired(result.locationRequired);
@@ -70,6 +75,21 @@ export default function DiscoverScreen() {
   }, [activeFilter, activeMood]);
 
   useFocusEffect(useCallback(() => { void loadFeed(); return () => { ++discoveryRequest.current; }; }, [loadFeed]));
+
+  // The badge on the header heart: likes and matches the person has not opened yet.
+  useFocusEffect(useCallback(() => {
+    let active = true;
+    const refresh = () => {
+      fetchUnreadNotificationCount()
+        .then((count) => { if (active) setUnreadLikes(count); })
+        .catch(() => undefined);
+    };
+    refresh();
+    // While the app is open the badge has to move on its own; a like can land
+    // at any moment. One cheap count request every 20 seconds.
+    const timer = setInterval(refresh, 20_000);
+    return () => { active = false; clearInterval(timer); };
+  }, []));
   const openLocation = () => router.push({ pathname: '/onboarding/manual-location', params: { returnTo: 'explore' } });
 
   const handleRefresh = () => {
@@ -92,13 +112,29 @@ export default function DiscoverScreen() {
     });
   };
 
-  const handleDirectChat = (user: User) => {
-    setDetailModalVisible(false);
-    const sharedTopic = user.vibes && user.vibes.length > 0 ? user.vibes[0] : 'General';
-    router.push({
-      pathname: '/chats/[id]',
-      params: { id: user.id, topic: sharedTopic },
-    });
+  // The heart is a like now, not an open chat. A mutual like is what makes the
+  // match, and the chat opens from there.
+  const handleLike = async (user: User) => {
+    if (likingId || likedIds.has(user.id)) return;
+    setLikingId(user.id);
+    try {
+      const result = await sendLike(user.id);
+      setLikedIds((prev) => new Set(prev).add(user.id));
+      if (result.matched && result.matchId) {
+        setDetailModalVisible(false);
+        const sharedTopic = user.vibes && user.vibes.length > 0 ? user.vibes[0] : 'General';
+        router.push({
+          pathname: '/match',
+          params: { matchId: result.matchId, userId: user.id, topic: sharedTopic },
+        });
+      }
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : 'Could not send your like.';
+      if (Platform.OS === 'web') window.alert(detail);
+      else Alert.alert('Like not sent', detail);
+    } finally {
+      setLikingId('');
+    }
   };
 
   // Local-only "pass": hides the card for this session. No request is sent; it can reappear after a refresh.
@@ -141,13 +177,28 @@ export default function DiscoverScreen() {
           </TouchableOpacity>
         </View>
 
-        <TouchableOpacity
-          style={styles.settingsBtn}
-          onPress={() => router.push('/settings')}
-          activeOpacity={0.8}
-        >
-          <Settings size={20} color={D.ink} />
-        </TouchableOpacity>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <TouchableOpacity
+            style={styles.settingsBtn}
+            onPress={() => router.push('/activity')}
+            activeOpacity={0.8}
+            accessibilityLabel={unreadLikes > 0 ? `Likes and matches, ${unreadLikes} new` : 'Likes and matches'}
+          >
+            <Heart size={20} color={D.ink} />
+            {unreadLikes > 0 ? (
+              <View style={styles.headerBadge}>
+                <Text style={styles.headerBadgeText}>{unreadLikes > 9 ? '9+' : String(unreadLikes)}</Text>
+              </View>
+            ) : null}
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.settingsBtn}
+            onPress={() => router.push('/settings')}
+            activeOpacity={0.8}
+          >
+            <Settings size={20} color={D.ink} />
+          </TouchableOpacity>
+        </View>
       </View>
 
       {/* Filter Tabs */}
@@ -244,8 +295,16 @@ export default function DiscoverScreen() {
                       ) : (
                         <View />
                       )}
-                      <View style={styles.distanceBadge}>
-                        <Text style={styles.distanceText}>{distanceLabel}</Text>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                        {likedIds.has(user.id) ? (
+                          <View style={styles.likedBadge}>
+                            <Heart size={12} color={D.pink} fill={D.pink} />
+                            <Text style={styles.likedBadgeText}>Liked</Text>
+                          </View>
+                        ) : null}
+                        <View style={styles.distanceBadge}>
+                          <Text style={styles.distanceText}>{distanceLabel}</Text>
+                        </View>
                       </View>
                     </View>
 
@@ -290,18 +349,27 @@ export default function DiscoverScreen() {
                   </TouchableOpacity>
 
                   <TouchableOpacity
-                    style={styles.heartBtn}
-                    onPress={() => handleDirectChat(user)}
+                    style={[styles.heartBtn, likedIds.has(user.id) && styles.heartBtnLiked]}
+                    onPress={() => { void handleLike(user); }}
                     activeOpacity={0.8}
+                    accessibilityLabel={likedIds.has(user.id) ? 'Liked' : 'Like this person'}
                   >
-                    <LinearGradient
-                      colors={Gradients.brand}
-                      start={{ x: 0, y: 0 }}
-                      end={{ x: 1, y: 1 }}
-                      style={StyleSheet.absoluteFill}
-                    />
+                    {likedIds.has(user.id) ? (
+                      <View style={[StyleSheet.absoluteFill, styles.heartBtnLikedFill]} />
+                    ) : (
+                      <LinearGradient
+                        colors={Gradients.brand}
+                        start={{ x: 0, y: 0 }}
+                        end={{ x: 1, y: 1 }}
+                        style={StyleSheet.absoluteFill}
+                      />
+                    )}
                     <View style={{ zIndex: 2 }}>
-                      <Heart size={32} color={Colors.white} fill={Colors.white} />
+                      <Heart
+                        size={32}
+                        color={likedIds.has(user.id) ? D.pink : Colors.white}
+                        fill={likedIds.has(user.id) ? D.pink : Colors.white}
+                      />
                     </View>
                   </TouchableOpacity>
 
@@ -430,12 +498,18 @@ export default function DiscoverScreen() {
                 <Text style={styles.stickyBtnText}>Talk Now</Text>
               </TouchableOpacity>
               <TouchableOpacity
-                style={styles.stickyChatBtn}
-                onPress={() => handleDirectChat(selectedUser)}
+                style={[styles.stickyChatBtn, likedIds.has(selectedUser.id) && styles.stickyChatBtnLiked]}
+                onPress={() => { void handleLike(selectedUser); }}
                 activeOpacity={0.8}
               >
-                <MessageCircle size={18} color={Colors.white} />
-                <Text style={styles.stickyBtnText}>Say Hello</Text>
+                <Heart
+                  size={18}
+                  color={likedIds.has(selectedUser.id) ? D.pink : Colors.white}
+                  fill={likedIds.has(selectedUser.id) ? D.pink : Colors.white}
+                />
+                <Text style={[styles.stickyBtnText, likedIds.has(selectedUser.id) && { color: D.pink }]}>
+                  {likedIds.has(selectedUser.id) ? 'Liked' : 'Like'}
+                </Text>
               </TouchableOpacity>
             </View>
           </SafeAreaView>
@@ -517,6 +591,18 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth, borderColor: D.line, ...cardShadow,
   },
   heartBtn: { width: 72, height: 72, borderRadius: R.pill, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
+  heartBtnLiked: { borderWidth: 2, borderColor: D.pink100 },
+  heartBtnLikedFill: { backgroundColor: D.pink50 },
+  likedBadge: {
+    flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 6,
+    borderRadius: R.pill, backgroundColor: D.pink50,
+  },
+  likedBadgeText: { fontSize: 12, fontWeight: '700', color: D.pink600 },
+  headerBadge: {
+    position: 'absolute', top: -4, right: -4, minWidth: 18, height: 18, paddingHorizontal: 4,
+    borderRadius: 9, backgroundColor: D.pink, alignItems: 'center', justifyContent: 'center',
+  },
+  headerBadgeText: { color: '#FFFFFF', fontSize: 10.5, fontWeight: '700' },
   talkNowBtn: {
     height: 54, minWidth: 104, paddingHorizontal: 26, borderRadius: R.pill, backgroundColor: D.surface,
     alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: D.pink100,
@@ -577,7 +663,8 @@ const styles = StyleSheet.create({
   },
   stickyChatBtn: {
     flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
-    backgroundColor: D.surface, borderWidth: 1.5, borderColor: D.pink100, paddingVertical: 14, borderRadius: R.pill,
+    backgroundColor: D.ink, borderWidth: 1.5, borderColor: D.ink, paddingVertical: 14, borderRadius: R.pill,
   },
+  stickyChatBtnLiked: { backgroundColor: D.pink50, borderColor: D.pink100 },
   stickyBtnText: { color: '#FFFFFF', fontWeight: '700', fontSize: 14.5 },
 });

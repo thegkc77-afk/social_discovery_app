@@ -48,4 +48,30 @@ router.put('/prefs', authMiddleware, async (req: AuthenticatedRequest, res: Resp
   return res.json({ success: true, data: saved });
 });
 
+/**
+ * The header heart list: who liked you, matches, and Talk Now matches. Push is
+ * a separate channel; this is what the app shows while it is open.
+ */
+router.get('/', authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
+  const userId = req.user!.id;
+  const [data, unreadCount] = await Promise.all([
+    db.listNotifications(userId, Number(req.query.limit ?? 50)),
+    db.countUnreadNotifications(userId),
+  ]);
+  return res.json({ success: true, data, unreadCount });
+});
+
+router.get('/unread-count', authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
+  return res.json({ success: true, data: { count: await db.countUnreadNotifications(req.user!.id) } });
+});
+
+router.post('/read', authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
+  const { ids } = (req.body ?? {}) as { ids?: unknown };
+  if (ids !== undefined && (!Array.isArray(ids) || ids.some((id) => typeof id !== 'string'))) {
+    return res.status(400).json({ success: false, message: 'Send the notification ids to mark read.' });
+  }
+  const marked = await db.markNotificationsRead(req.user!.id, ids as string[] | undefined);
+  return res.json({ success: true, data: { marked, unreadCount: await db.countUnreadNotifications(req.user!.id) } });
+});
+
 export default router;

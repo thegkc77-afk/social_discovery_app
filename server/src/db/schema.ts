@@ -95,6 +95,10 @@ CREATE TABLE IF NOT EXISTS talk_now_sessions (
   matched_at TEXT
 );
 
+-- Which match a waiting session was paired into, so the waiting screen can be
+-- told about it by polling rather than by a socket.
+ALTER TABLE talk_now_sessions ADD COLUMN IF NOT EXISTS matched_match_id TEXT;
+
 CREATE TABLE IF NOT EXISTS matches (
   id TEXT PRIMARY KEY,
   user_a_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -103,6 +107,31 @@ CREATE TABLE IF NOT EXISTS matches (
   status TEXT DEFAULT 'active',
   created_at TEXT NOT NULL
 );
+
+-- One row per direction. The pair is the primary key, so a second like from the
+-- same person to the same person can never be stored twice.
+CREATE TABLE IF NOT EXISTS likes (
+  from_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  to_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (from_user_id, to_user_id)
+);
+CREATE INDEX IF NOT EXISTS likes_to_user_idx ON likes(to_user_id, created_at DESC);
+
+-- In-app alerts (the header heart list). Push is separate: it goes out through
+-- the Expo tokens and the notification_prefs switches.
+CREATE TABLE IF NOT EXISTS notifications (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  type TEXT NOT NULL,
+  actor_id TEXT,
+  match_id TEXT,
+  topic TEXT,
+  created_at TEXT NOT NULL,
+  read_at TEXT
+);
+CREATE INDEX IF NOT EXISTS notifications_user_idx ON notifications(user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS notifications_unread_idx ON notifications(user_id) WHERE read_at IS NULL;
 
 CREATE TABLE IF NOT EXISTS messages (
   seq BIGSERIAL,

@@ -45,7 +45,11 @@ router.get('/', async (req: AuthenticatedRequest, res: Response) => {
         verified: otherUser?.isVerified === true,
         avatar: otherUser?.photos[0] || otherUser?.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=400&h=400&q=80',
       },
-      lastMessage: lastMsg ? lastMsg.content : `Connected via Talk Now (${m.topic})`,
+      lastMessage: lastMsg
+        ? lastMsg.content
+        : m.topic === 'Mutual like'
+          ? 'You matched. Say hello!'
+          : `Connected via Talk Now (${m.topic})`,
       lastMessageTime: lastMsg
         ? new Date(lastMsg.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
         : 'Just now',
@@ -71,10 +75,18 @@ router.post('/with/:userId', async (req: AuthenticatedRequest, res: Response) =>
   if (!peerId || peerId === req.user.id) {
     return res.status(400).json({ success: false, message: 'Pick someone else to chat with.' });
   }
-  if (!(await db.canStartConversation(req.user.id, peerId))) {
+  // A match made elsewhere (Talk Now, a mutual like) already grants the chat.
+  const existing = await db.findActiveMatch(req.user.id, peerId);
+  if (existing) return res.json({ success: true, data: { matchId: existing.id } });
+
+  if (!(await db.canChatParticipants(req.user.id, peerId))) {
     return res.status(403).json({ success: false, message: 'This conversation is not available right now.' });
   }
-  const match = await db.createMatch(req.user.id, peerId, 'General');
+  // No mutual like, no chat: the heart is a like now, not an open door.
+  if (!(await db.hasMutualLike(req.user.id, peerId))) {
+    return res.status(403).json({ success: false, message: 'You can chat once you have both liked each other.' });
+  }
+  const match = await db.createMatch(req.user.id, peerId, 'Mutual like');
   return res.json({ success: true, data: { matchId: match.id } });
 });
 

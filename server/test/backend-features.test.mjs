@@ -99,11 +99,38 @@ check('a poll also carries the meetups', Array.isArray(fresh.json?.meetups), `me
 
 // --- starting a conversation over HTTP ------------------------------------
 // Without a socket the app has no way to create a match on its first message,
-// so it asks for one first and gets the existing match back if there is one.
+// so it asks for one first. Since the heart became a like, that request needs a
+// mutual like behind it.
 const dave = await makeUser('Dave', 'dave@example.com', 25.6005, 85.1005);
 const daveToken = generateToken(dave);
+
+const tooSoon = await call('POST', `/api/matches/with/${dave}`, aliceToken);
+check('a chat cannot open before a mutual like', tooSoon.status === 403, `status=${tooSoon.status}`);
+
+const selfLike = await call('POST', `/api/likes/${alice}`, aliceToken);
+check('you cannot like yourself', selfLike.status === 400, `status=${selfLike.status}`);
+
+const likeOne = await call('POST', `/api/likes/${dave}`, aliceToken);
+check('a one-way like is stored and is not a match', likeOne.status === 200 && likeOne.json?.data?.matched === false, `status=${likeOne.status} body=${JSON.stringify(likeOne.json).slice(0, 120)}`);
+
+const likeAgain = await call('POST', `/api/likes/${dave}`, aliceToken);
+check('a duplicate like does not match twice', likeAgain.status === 200 && likeAgain.json?.data?.matched === false, `status=${likeAgain.status}`);
+
+const daveIncoming = await call('GET', '/api/likes/incoming', daveToken);
+check('the liked person sees who liked them', Array.isArray(daveIncoming.json?.data) && daveIncoming.json.data.some((entry) => entry.id === alice), `count=${daveIncoming.json?.data?.length}`);
+
+const daveNotifications = await call('GET', '/api/notifications', daveToken);
+check('the like shows in the notification list', Array.isArray(daveNotifications.json?.data) && daveNotifications.json.data.some((item) => item.type === 'like' && item.actorId === alice), `unread=${daveNotifications.json?.unreadCount}`);
+check('the like counts as unread', daveNotifications.json?.unreadCount > 0, `unread=${daveNotifications.json?.unreadCount}`);
+
+const markedRead = await call('POST', '/api/notifications/read', daveToken, {});
+check('notifications can be marked read', markedRead.status === 200 && markedRead.json?.data?.unreadCount === 0, `unread=${markedRead.json?.data?.unreadCount}`);
+
+const likeBack = await call('POST', `/api/likes/${alice}`, daveToken);
+check('liking back creates the match', likeBack.status === 200 && likeBack.json?.data?.matched === true && typeof likeBack.json?.data?.matchId === 'string', `status=${likeBack.status} body=${JSON.stringify(likeBack.json).slice(0, 160)}`);
+
 const started = await call('POST', `/api/matches/with/${dave}`, aliceToken);
-check('POST /matches/with starts a conversation', started.status === 200 && typeof started.json?.data?.matchId === 'string', `status=${started.status} body=${JSON.stringify(started.json).slice(0, 160)}`);
+check('POST /matches/with reuses the mutual-like match', started.status === 200 && started.json?.data?.matchId === likeBack.json?.data?.matchId, `status=${started.status}`);
 const startedAgain = await call('POST', `/api/matches/with/${dave}`, aliceToken);
 check('starting it twice reuses the match', startedAgain.json?.data?.matchId === started.json?.data?.matchId, `status=${startedAgain.status}`);
 const selfStart = await call('POST', `/api/matches/with/${alice}`, aliceToken);
@@ -154,6 +181,31 @@ check('a malformed push token is rejected', badToken.status === 400);
 
 const removed = await call('DELETE', '/api/notifications/token', aliceToken, { token });
 check('a push token can be removed', removed.status === 200 && !(await store.getPushTokens(alice)).includes(token));
+
+// --- Talk Now: quiet topic, then a match found by polling ------------------
+const carol = await makeUser('Carol', 'carol@example.com', 25.6002, 85.1002);
+const carolToken = generateToken(carol);
+const carolJoin = await call('POST', '/api/talk-now/join', carolToken, { topic: 'Gaming' });
+check('joining with nobody waiting says so plainly', carolJoin.status === 200 && carolJoin.json?.matched === false && Array.isArray(carolJoin.json?.data?.availableTopics) && carolJoin.json.data.availableTopics.length === 0, `body=${JSON.stringify(carolJoin.json).slice(0, 200)}`);
+
+const daveJoin = await call('POST', '/api/talk-now/join', daveToken, { topic: 'Gaming' });
+check('someone joining the same topic matches the waiting user', daveJoin.json?.matched === true && typeof daveJoin.json?.match?.matchId === 'string', `body=${JSON.stringify(daveJoin.json).slice(0, 200)}`);
+
+const carolStatus = await call('GET', '/api/talk-now/status', carolToken);
+check('the waiting user learns about the match by polling', carolStatus.json?.data?.matched?.matchId === daveJoin.json?.match?.matchId, `body=${JSON.stringify(carolStatus.json).slice(0, 200)}`);
+
+const carolAck = await call('POST', '/api/talk-now/ack', carolToken, {});
+check('acknowledging the match clears it', carolAck.status === 200 && carolAck.json?.data?.acknowledged === true);
+const carolAfter = await call('GET', '/api/talk-now/status', carolToken);
+check('a seen match is not shown again', !carolAfter.json?.data?.matched, `body=${JSON.stringify(carolAfter.json).slice(0, 160)}`);
+
+const erin = await makeUser('Erin', 'erin@example.com', 25.6003, 85.1003);
+const erinJoin = await call('POST', '/api/talk-now/join', generateToken(erin), { topic: 'Music' });
+check('waiting on a quiet topic keeps the search open', erinJoin.json?.matched === false && typeof erinJoin.json?.data?.expiresAt === 'string');
+
+const frank = await makeUser('Frank', 'frank@example.com', 25.6004, 85.1004);
+const frankJoin = await call('POST', '/api/talk-now/join', generateToken(frank), { topic: 'General' });
+check('General Talk matches anyone eligible who is waiting', frankJoin.json?.matched === true && frankJoin.json?.match?.topic === 'General', `body=${JSON.stringify(frankJoin.json).slice(0, 200)}`);
 
 // --- account deletion -----------------------------------------------------
 const deleted = await call('DELETE', '/api/profile/account', bobToken, { confirm: 'DELETE' });

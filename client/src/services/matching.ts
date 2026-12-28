@@ -26,14 +26,6 @@ export interface MatchingCriteria {
   maxDistanceKm: number;
 }
 
-export interface SwipeResponse {
-  match: boolean;
-  matchData?: {
-    matchId: string;
-    matchedUser: User;
-  };
-}
-
 export const fetchIntentOptions = async (): Promise<{ id: string; name: string }[]> => {
   const res = await fetch(API_BASE_URL + '/intents');
   const result = await res.json();
@@ -61,16 +53,6 @@ export const fetchDiscoverySnapshot = async (limit = 20, intent?: string, mood?:
 export const fetchDiscoveryFeed = async (limit = 20): Promise<User[]> => {
   try { return (await fetchDiscoverySnapshot(limit)).users; }
   catch { return []; }
-};
-
-export const sendSwipe = async (toUserId: string, action: 'LIKE' | 'PASS' | 'SUPERLIKE'): Promise<SwipeResponse> => {
-  return {
-    match: action === 'LIKE' || action === 'SUPERLIKE',
-    matchData: {
-      matchId: `match-${toUserId}`,
-      matchedUser: { id: toUserId } as any,
-    },
-  };
 };
 
 export const fetchUserMatches = async (): Promise<any[]> => {

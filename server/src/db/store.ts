@@ -668,6 +668,8 @@ class DatabaseStore {
 
   public async createTalkNowSession(session: TalkNowSession): Promise<TalkNowSession> {
     await run("UPDATE talk_now_sessions SET status = 'cancelled' WHERE user_id = ? AND status = 'searching'", [session.userId]);
+    // One session per user: an older match they never opened is closed out.
+    await run("UPDATE talk_now_sessions SET status = 'done' WHERE user_id = ? AND status = 'matched'", [session.userId]);
 
     await run(
       `INSERT INTO talk_now_sessions (id, user_id, topic, status, latitude, longitude, started_at, expires_at)
@@ -717,11 +719,93 @@ class DatabaseStore {
     return changed > 0;
   }
 
-  public async markTalkNowSessionMatched(sessionId: string): Promise<void> {
-    await run("UPDATE talk_now_sessions SET status = 'matched', matched_at = ? WHERE id = ?", [
+  public async markTalkNowSessionMatched(sessionId: string, matchId?: string): Promise<void> {
+    await run("UPDATE talk_now_sessions SET status = 'matched', matched_at = ?, matched_match_id = ? WHERE id = ?", [
       new Date().toISOString(),
+      matchId ?? null,
       sessionId,
     ]);
+  }
+
+  /** Sessions whose 15 minutes ran out stop being offered to anyone. */
+  public async expireTalkNowSessions(): Promise<void> {
+    const now = new Date().toISOString();
+    await run("UPDATE talk_now_sessions SET status = 'expired' WHERE status = 'searching' AND expires_at <= ?", [now]);
+    // A match nobody came back for is not offered again forever.
+    const stale = new Date(Date.now() - 30 * 60 * 1000).toISOString();
+    await run("UPDATE talk_now_sessions SET status = 'done' WHERE status = 'matched' AND matched_at <= ?", [stale]);
+  }
+
+  /** The session this user is waiting on, if any, with its expiry. */
+  public async getSearchingTalkNowSession(userId: string): Promise<TalkNowSession | undefined> {
+    return this.getActiveSession(userId);
+  }
+
+  /**
+   * A match this user has not seen yet: their waiting session was matched by
+   * someone who joined later. Read by the waiting screen's poll, because the
+   * socket that used to announce it is not attached on Vercel.
+   */
+  public async getUnseenTalkNowMatch(
+    userId: string
+  ): Promise<{ sessionId: string; matchId: string; topic: string; matchedAt: string } | undefined> {
+    const row = await one<any>(
+      `SELECT id, matched_match_id, topic, matched_at FROM talk_now_sessions
+       WHERE user_id = ? AND status = 'matched' AND matched_match_id IS NOT NULL AND matched_at > ?
+       ORDER BY matched_at DESC LIMIT 1`,
+      [userId, new Date(Date.now() - 30 * 60 * 1000).toISOString()]
+    );
+    if (!row) return undefined;
+    return { sessionId: row.id, matchId: row.matched_match_id, topic: row.topic, matchedAt: row.matched_at };
+  }
+
+  /** Called when the matched screen has been shown, so a reload does not reopen it. */
+  public async acknowledgeTalkNowMatch(userId: string): Promise<boolean> {
+    const changed = await run(
+      "UPDATE talk_now_sessions SET status = 'done' WHERE user_id = ? AND status = 'matched'",
+      [userId]
+    );
+    return changed > 0;
+  }
+
+  /**
+   * Topics somebody eligible is waiting on right now, within range. The client
+   * uses this to say plainly that nobody is on the chosen topic instead of
+   * leaving the search running silently.
+   */
+  public async getAvailableTalkNowTopics(userId: string): Promise<string[]> {
+    const user = await this.findUserById(userId);
+    const origin = freshCoordinates(user?.location);
+    if (!user || !origin) return [];
+    const radius = user.discoveryRadiusKm ?? DEFAULT_RADIUS;
+    const rows = await all<any>(
+      `SELECT s.user_id, s.topic, s.latitude, s.longitude FROM talk_now_sessions s
+       JOIN users u ON u.id = s.user_id
+       WHERE s.user_id != ?
+         AND s.status = 'searching'
+         AND s.expires_at > ?
+         AND u.account_status = 'active'
+         AND u.profile_visible = 1
+         AND s.user_id NOT IN (
+           SELECT blocked_id FROM blocks WHERE blocker_id = ?
+           UNION
+           SELECT blocker_id FROM blocks WHERE blocked_id = ?
+         )`,
+      [userId, new Date().toISOString(), userId, userId]
+    );
+    const topics = new Set<string>();
+    for (const row of rows) {
+      const other = await this.findUserById(String(row.user_id ?? ''));
+      const coordinates = freshCoordinates(other?.location) ??
+        (typeof row.latitude === 'number' && typeof row.longitude === 'number'
+          ? { latitude: row.latitude, longitude: row.longitude }
+          : null);
+      if (!coordinates) continue;
+      const limit = Math.min(radius, other?.discoveryRadiusKm ?? DEFAULT_RADIUS);
+      if (distanceKm(origin, coordinates) > limit) continue;
+      topics.add(String(row.topic));
+    }
+    return [...topics];
   }
 
   public async findTalkNowMatch(
@@ -839,6 +923,209 @@ class DatabaseStore {
     return Boolean(row);
   }
 
+  // --- Likes and mutual matches -----------------------------------------
+  /**
+   * One like, stored once. When the other person had already liked back, the
+   * match is created inside the same transaction, so two likes arriving at the
+   * same moment can never both miss each other and leave a pair unmatched.
+   */
+  public async createLike(
+    fromUserId: string,
+    toUserId: string
+  ): Promise<{ created: boolean; mutual: boolean; matchId?: string }> {
+    const pairKey = [fromUserId, toUserId].sort().join(':');
+    return tx(async (q) => {
+      await run('SELECT pg_advisory_xact_lock(hashtext(?))', [pairKey], q);
+      const inserted = await run(
+        'INSERT INTO likes (from_user_id, to_user_id, created_at) VALUES (?, ?, ?) ON CONFLICT (from_user_id, to_user_id) DO NOTHING',
+        [fromUserId, toUserId, new Date().toISOString()],
+        q
+      );
+      const reverse = await one(
+        'SELECT 1 FROM likes WHERE from_user_id = ? AND to_user_id = ?',
+        [toUserId, fromUserId],
+        q
+      );
+      if (!reverse) return { created: inserted > 0, mutual: false };
+
+      const existing = await one<{ id: string }>(
+        `SELECT id FROM matches
+         WHERE status = 'active'
+           AND ((user_a_id = ? AND user_b_id = ?) OR (user_a_id = ? AND user_b_id = ?))
+         LIMIT 1`,
+        [fromUserId, toUserId, toUserId, fromUserId],
+        q
+      );
+      if (existing) return { created: inserted > 0, mutual: true, matchId: existing.id };
+
+      const id = uuidv4();
+      await run(
+        'INSERT INTO matches (id, user_a_id, user_b_id, topic, status, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+        [id, fromUserId, toUserId, 'Mutual like', 'active', new Date().toISOString()],
+        q
+      );
+      return { created: inserted > 0, mutual: true, matchId: id };
+    });
+  }
+
+  public async removeLike(fromUserId: string, toUserId: string): Promise<boolean> {
+    const removed = await run('DELETE FROM likes WHERE from_user_id = ? AND to_user_id = ?', [fromUserId, toUserId]);
+    return removed > 0;
+  }
+
+  public async hasLiked(fromUserId: string, toUserId: string): Promise<boolean> {
+    return Boolean(await one('SELECT 1 FROM likes WHERE from_user_id = ? AND to_user_id = ?', [fromUserId, toUserId]));
+  }
+
+  public async hasMutualLike(firstId: string, secondId: string): Promise<boolean> {
+    const row = await one(
+      `SELECT 1 FROM likes a JOIN likes b ON b.from_user_id = a.to_user_id AND b.to_user_id = a.from_user_id
+       WHERE a.from_user_id = ? AND a.to_user_id = ?`,
+      [firstId, secondId]
+    );
+    return Boolean(row);
+  }
+
+  /** Which of these people the viewer has already liked, for one discovery page. */
+  public async getLikedUserIds(fromUserId: string, toUserIds: string[]): Promise<Set<string>> {
+    const liked = new Set<string>();
+    if (!toUserIds.length) return liked;
+    const rows = await all<{ to_user_id: string }>(
+      `SELECT to_user_id FROM likes WHERE from_user_id = ? AND to_user_id IN (${placeholders(toUserIds.length)})`,
+      [fromUserId, ...toUserIds]
+    );
+    for (const row of rows) liked.add(row.to_user_id);
+    return liked;
+  }
+
+  /** People who liked the viewer and are still reachable, newest first. */
+  public async getIncomingLikes(
+    userId: string,
+    limit = 50
+  ): Promise<Array<{ userId: string; createdAt: string; likedBack: boolean }>> {
+    const rows = await all<any>(
+      `SELECT l.from_user_id, l.created_at,
+              EXISTS (SELECT 1 FROM likes r WHERE r.from_user_id = ? AND r.to_user_id = l.from_user_id) AS liked_back
+       FROM likes l
+       JOIN users u ON u.id = l.from_user_id
+       WHERE l.to_user_id = ?
+         AND u.account_status = 'active'
+         AND u.profile_visible = 1
+         AND l.from_user_id NOT IN (
+           SELECT blocked_id FROM blocks WHERE blocker_id = ?
+           UNION
+           SELECT blocker_id FROM blocks WHERE blocked_id = ?
+         )
+       ORDER BY l.created_at DESC
+       LIMIT ?`,
+      [userId, userId, userId, userId, Math.max(1, Math.min(limit, 100))]
+    );
+    return rows.map((row) => ({
+      userId: row.from_user_id,
+      createdAt: row.created_at,
+      likedBack: row.liked_back === true || row.liked_back === 1,
+    }));
+  }
+
+  public async findActiveMatch(firstId: string, secondId: string): Promise<Match | undefined> {
+    const row = await one<any>(
+      `SELECT * FROM matches
+       WHERE status = 'active'
+         AND ((user_a_id = ? AND user_b_id = ?) OR (user_a_id = ? AND user_b_id = ?))
+       LIMIT 1`,
+      [firstId, secondId, secondId, firstId]
+    );
+    if (!row) return undefined;
+    return {
+      id: row.id,
+      userAId: row.user_a_id,
+      userBId: row.user_b_id,
+      topic: row.topic,
+      status: row.status,
+      createdAt: row.created_at,
+    };
+  }
+
+  // --- In-app notifications (the header heart list) ----------------------
+  public async addNotification(input: {
+    userId: string;
+    type: 'like' | 'match' | 'talk_now';
+    actorId?: string | null;
+    matchId?: string | null;
+    topic?: string | null;
+  }): Promise<void> {
+    await run(
+      'INSERT INTO notifications (id, user_id, type, actor_id, match_id, topic, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      [
+        uuidv4(),
+        input.userId,
+        input.type,
+        input.actorId ?? null,
+        input.matchId ?? null,
+        input.topic ?? null,
+        new Date().toISOString(),
+      ]
+    );
+  }
+
+  public async listNotifications(
+    userId: string,
+    limit = 50
+  ): Promise<
+    Array<{
+      id: string;
+      type: 'like' | 'match' | 'talk_now';
+      actorId: string | null;
+      actorName: string | null;
+      actorAvatar: string | null;
+      matchId: string | null;
+      topic: string | null;
+      createdAt: string;
+      readAt: string | null;
+    }>
+  > {
+    const rows = await all<any>(
+      `SELECT n.*, u.name AS actor_name, u.avatar AS actor_avatar,
+              (SELECT p.url FROM profile_photos p WHERE p.user_id = n.actor_id ORDER BY p.display_order ASC LIMIT 1) AS actor_photo
+       FROM notifications n
+       LEFT JOIN users u ON u.id = n.actor_id
+       WHERE n.user_id = ?
+       ORDER BY n.created_at DESC
+       LIMIT ?`,
+      [userId, Math.max(1, Math.min(limit, 100))]
+    );
+    return rows.map((row) => ({
+      id: row.id,
+      type: row.type,
+      actorId: row.actor_id ?? null,
+      actorName: row.actor_name ?? null,
+      actorAvatar: row.actor_photo || row.actor_avatar || null,
+      matchId: row.match_id ?? null,
+      topic: row.topic ?? null,
+      createdAt: row.created_at,
+      readAt: row.read_at ?? null,
+    }));
+  }
+
+  public async countUnreadNotifications(userId: string): Promise<number> {
+    const row = await one<{ count: string }>(
+      'SELECT count(*)::text AS count FROM notifications WHERE user_id = ? AND read_at IS NULL',
+      [userId]
+    );
+    return Number(row?.count ?? 0);
+  }
+
+  public async markNotificationsRead(userId: string, ids?: string[]): Promise<number> {
+    const now = new Date().toISOString();
+    if (ids && ids.length) {
+      return run(
+        `UPDATE notifications SET read_at = ? WHERE user_id = ? AND read_at IS NULL AND id IN (${placeholders(ids.length)})`,
+        [now, userId, ...ids]
+      );
+    }
+    return run('UPDATE notifications SET read_at = ? WHERE user_id = ? AND read_at IS NULL', [now, userId]);
+  }
+
   public async getConversationPeer(matchId: string, userId: string): Promise<string | null> {
     const match = await this.findMatchById(matchId);
     if (!match || match.status !== 'active') return null;
@@ -847,6 +1134,20 @@ class DatabaseStore {
     if (!peerId || await this.hasBlockBetween(userId, peerId)) return null;
     const peer = await this.findUserById(peerId);
     return peer?.accountStatus === 'active' && getOnboardingProgress(peer).completed ? peerId : null;
+  }
+
+  /**
+   * Whether these two may talk at all: both active, visible, onboarded and
+   * unblocked. Distance is deliberately not part of it, because a mutual like
+   * is the consent that matters once both people have said yes.
+   */
+  public async canChatParticipants(userId: string, peerId: string): Promise<boolean> {
+    if (userId === peerId || await this.hasBlockBetween(userId, peerId)) return false;
+    const user = await this.findUserById(userId);
+    const peer = await this.findUserById(peerId);
+    return Boolean(user && peer && user.accountStatus === 'active' && peer.accountStatus === 'active' &&
+      user.profileVisible && peer.profileVisible &&
+      getOnboardingProgress(user).completed && getOnboardingProgress(peer).completed);
   }
 
   public async canStartConversation(userId: string, peerId: string): Promise<boolean> {
@@ -1306,6 +1607,9 @@ class DatabaseStore {
         q
       );
       await run('DELETE FROM reports WHERE reporter_id = ? OR reported_user_id = ?', [userId, userId], q);
+      // Likes and matches cascade from users; notifications also name the actor,
+      // which is not a foreign key, so they go explicitly.
+      await run('DELETE FROM notifications WHERE user_id = ? OR actor_id = ?', [userId, userId], q);
       if (user.email) {
         const email = user.email.trim().toLowerCase();
         await run('DELETE FROM otps WHERE phone = ?', [email], q);

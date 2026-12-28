@@ -15,6 +15,7 @@ import talkNowRoutes from './routes/talkNow.routes.js';
 import matchesRoutes from './routes/matches.routes.js';
 import socialRoutes from './routes/social.routes.js';
 import reportsRoutes from './routes/reports.routes.js';
+import likesRoutes from './routes/likes.routes.js';
 import notificationsRoutes from './routes/notifications.routes.js';
 import publicRoutes from './routes/public.routes.js';
 
@@ -70,6 +71,7 @@ export function createApp() {
   app.use('/api/matches', authMiddleware, requireCompleteOnboarding, matchesRoutes);
   app.use('/api/social', authMiddleware, requireCompleteOnboarding, socialRoutes);
   app.use('/api/reports', authMiddleware, requireCompleteOnboarding, reportsRoutes);
+  app.use('/api/likes', authMiddleware, requireCompleteOnboarding, likesRoutes);
   app.use('/api/notifications', authMiddleware, notificationsRoutes);
 
   // The root path is a human landing point, not an API route: answer it so a

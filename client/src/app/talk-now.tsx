@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { View, StyleSheet, Pressable, ScrollView, Animated, TouchableOpacity, Platform } from 'react-native';
+import { View, StyleSheet, Pressable, ScrollView, Animated, TouchableOpacity, Platform, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Text } from '../components/ui/AppText';
 import { useRouter, useLocalSearchParams } from 'expo-router';
@@ -10,7 +10,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 
 import { connectSocket } from '../services/socket';
 import { ensureAuthenticated } from '../services/auth';
-import { joinTalkNow } from '../services/talkNow';
+import { cancelTalkNowSession, joinTalkNow } from '../services/talkNow';
 
 export default function TalkNowScreen() {
   const router = useRouter();
@@ -124,6 +124,20 @@ export default function TalkNowScreen() {
     return () => clearTimeout(delayTimer);
   }, [pulse1, opacity1, pulse2, opacity2]);
 
+  // Plain question, two choices, exactly what the user asked for: no one on the
+  // chosen topic, so offer General instead of leaving the search silent.
+  const askToSwitchToGeneral = (topic: string) => new Promise<boolean>((resolve) => {
+    const message = `No one is available for ${topic} right now.`;
+    if (Platform.OS === 'web') {
+      resolve(typeof window !== 'undefined' && window.confirm(`${message}\n\nContinue with General Talk?`));
+      return;
+    }
+    Alert.alert('No one is available', message, [
+      { text: 'Cancel Search', style: 'cancel', onPress: () => resolve(false) },
+      { text: 'Continue with General Talk', onPress: () => resolve(true) },
+    ], { cancelable: false });
+  });
+
   const handleStartTalk = async () => {
     if (loading) return;
     setLoading(true);
@@ -141,12 +155,46 @@ export default function TalkNowScreen() {
         setMatchError(result.message || 'Could not start Talk Now. Try again.');
         return;
       }
-      router.push({
-        pathname: '/match',
-        params: result.matched && result.match
-          ? { matchId: result.match.matchId, userId: result.match.userId, topic: selectedTopic }
-          : { topic: selectedTopic },
-      });
+      if (result.matched && result.match) {
+        router.push({
+          pathname: '/match',
+          params: { matchId: result.match.matchId, userId: result.match.userId, topic: selectedTopic },
+        });
+        return;
+      }
+
+      const expiresAt: string = result.data?.expiresAt || '';
+      const available: string[] = Array.isArray(result.data?.availableTopics) ? result.data.availableTopics : [];
+      const chosen = selectedTopic.trim().toLowerCase();
+      const someoneOnTopic = chosen === 'general' ||
+        available.some((topic) => topic.trim().toLowerCase() === chosen);
+
+      if (!someoneOnTopic) {
+        const switchToGeneral = await askToSwitchToGeneral(selectedTopic);
+        if (!switchToGeneral) {
+          await cancelTalkNowSession();
+          return;
+        }
+        const general = await joinTalkNow('General');
+        if (!general.success) {
+          setMatchError(general.message || 'Could not join General Talk. Try again.');
+          return;
+        }
+        if (general.matched && general.match) {
+          router.push({
+            pathname: '/match',
+            params: { matchId: general.match.matchId, userId: general.match.userId, topic: 'General' },
+          });
+          return;
+        }
+        router.push({
+          pathname: '/match',
+          params: { topic: 'General', expiresAt: general.data?.expiresAt || '' },
+        });
+        return;
+      }
+
+      router.push({ pathname: '/match', params: { topic: selectedTopic, expiresAt } });
     } catch (error) {
       setMatchError(error instanceof Error ? error.message : 'Could not start Talk Now. Try again.');
     } finally {

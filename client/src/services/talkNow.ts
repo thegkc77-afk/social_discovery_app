@@ -70,18 +70,44 @@ export const cancelTalkNowSession = async () => {
   }
 };
 
-export const getTalkNowStatus = async () => {
+export interface TalkNowStatus {
+  searching: boolean;
+  session?: { id: string; topic: string; expiresAt: string };
+  matched?: {
+    sessionId: string;
+    matchId: string;
+    userId: string;
+    name: string;
+    avatar: string;
+    topic: string;
+    verified: boolean;
+    distance: string;
+  } | null;
+}
+
+/** What the waiting screen polls, because no socket is attached in production. */
+export const getTalkNowStatus = async (): Promise<{ success: boolean; data: TalkNowStatus }> => {
   try {
     const token = await getAccessToken();
     const res = await fetch(`${API_BASE_URL}/talk-now/status`, {
-      headers: {
-        'Authorization': `Bearer ${token}`
-      }
+      headers: { 'Authorization': `Bearer ${token}` }
     });
-    const data = await res.json();
-    return data;
+    return await res.json();
   } catch (error) {
     console.error('[TalkNowService] getTalkNowStatus error:', error);
-    return { success: false, data: null };
+    return { success: false, data: { searching: false, matched: null } };
+  }
+};
+
+/** Marks a matched screen as shown so a reload does not open it again. */
+export const acknowledgeTalkNowMatch = async (): Promise<void> => {
+  try {
+    const token = await getAccessToken();
+    await fetch(`${API_BASE_URL}/talk-now/ack`, {
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${token}` }
+    });
+  } catch (error) {
+    console.error('[TalkNowService] acknowledgeTalkNowMatch error:', error);
   }
 };

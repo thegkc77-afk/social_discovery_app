@@ -5,7 +5,7 @@ import { authMiddleware, AuthenticatedRequest } from '../middleware/auth.js';
 import { notifyTalkMatch } from '../socket/index.js';
 import { notifyPush } from '../services/push.service.js';
 import { getAge, isAdult } from '../services/eligibility.js';
-import { freshCoordinates, privateDistanceLabel } from '../services/geo.js';
+import { distanceKm, freshCoordinates, privateDistanceLabel } from '../services/geo.js';
 
 const router = Router();
 
@@ -26,6 +26,7 @@ router.post('/join', authMiddleware, async (req: AuthenticatedRequest, res: Resp
     return res.status(422).json({ success: false, code: 'LOCATION_REQUIRED', message: 'Set or refresh your location to find nearby matches.' });
   }
 
+  await db.expireTalkNowSessions();
   const matchResult = await db.findTalkNowMatch(userId, sanitizedTopic);
 
   if (matchResult) {
@@ -37,7 +38,7 @@ router.post('/join', authMiddleware, async (req: AuthenticatedRequest, res: Resp
     await db.cancelTalkNowSession(userId);
 
     if (matchResult.candidateSessionId) {
-      await db.markTalkNowSessionMatched(matchResult.candidateSessionId);
+      await db.markTalkNowSessionMatched(matchResult.candidateSessionId, match.id);
     }
 
     notifyTalkMatch(candidate.id, {
@@ -48,6 +49,14 @@ router.post('/join', authMiddleware, async (req: AuthenticatedRequest, res: Resp
       topic: sanitizedTopic,
       distance,
       verified: Boolean(userProfile?.isVerified),
+    });
+
+    await db.addNotification({
+      userId: candidate.id,
+      type: 'talk_now',
+      actorId: req.user.id,
+      matchId: match.id,
+      topic: sanitizedTopic,
     });
 
     notifyPush(candidate.id, 'talkNow', {
@@ -72,6 +81,8 @@ router.post('/join', authMiddleware, async (req: AuthenticatedRequest, res: Resp
     });
   }
 
+  const availableTopics = await db.getAvailableTalkNowTopics(userId);
+
   const session = await db.createTalkNowSession({
     id: uuidv4(),
     userId,
@@ -86,7 +97,7 @@ router.post('/join', authMiddleware, async (req: AuthenticatedRequest, res: Resp
   return res.json({
     success: true,
     matched: false,
-    data: { id: session.id, expiresAt: session.expiresAt },
+    data: { id: session.id, expiresAt: session.expiresAt, topic: sanitizedTopic, availableTopics },
     message: 'Searching for nearby vibe matches...',
   });
 });
@@ -97,13 +108,56 @@ router.delete('/leave', authMiddleware, async (req: AuthenticatedRequest, res: R
   return res.json({ success: true, cancelled });
 });
 
+/**
+ * What the waiting screen polls. A socket is not attached on Vercel, so this is
+ * how a waiting user finds out that somebody joined their topic, and how the
+ * screen knows the 15 minutes ran out instead of spinning forever.
+ */
 router.get('/status', authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
   if (!req.user) return res.status(401).json({ success: false });
-  const active = await db.getActiveSession(req.user.id);
+  const userId = req.user.id;
+  await db.expireTalkNowSessions();
+
+  const unseen = await db.getUnseenTalkNowMatch(userId);
+  if (unseen) {
+    const match = await db.findMatchById(unseen.matchId);
+    const peerId = match ? (match.userAId === userId ? match.userBId : match.userAId) : '';
+    const peer = peerId ? await db.findUserById(peerId) : undefined;
+    const origin = freshCoordinates(req.user.location);
+    const peerCoordinates = freshCoordinates(peer?.location);
+    const distance = origin && peerCoordinates ? privateDistanceLabel(distanceKm(origin, peerCoordinates)) : '';
+    return res.json({
+      success: true,
+      data: {
+        searching: false,
+        matched: {
+          sessionId: unseen.sessionId,
+          matchId: unseen.matchId,
+          userId: peerId,
+          name: peer?.name || 'Vibe Match Partner',
+          avatar: peer?.photos?.[0] || peer?.avatar || '',
+          topic: unseen.topic,
+          verified: peer?.isVerified === true,
+          distance,
+        },
+      },
+    });
+  }
+
+  const active = await db.getActiveSession(userId);
   return res.json({
     success: true,
-    data: active ? { searching: true, session: { id: active.id, topic: active.topic, expiresAt: active.expiresAt } } : { searching: false },
+    data: active
+      ? { searching: true, session: { id: active.id, topic: active.topic, expiresAt: active.expiresAt } }
+      : { searching: false, matched: null },
   });
+});
+
+/** The matched screen has been shown; do not open it again on the next poll. */
+router.post('/ack', authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
+  if (!req.user) return res.status(401).json({ success: false });
+  const acknowledged = await db.acknowledgeTalkNowMatch(req.user.id);
+  return res.json({ success: true, data: { acknowledged } });
 });
 
 export default router;
