@@ -93,3 +93,43 @@ verification is not available and is not offered in Settings. The
 backend continues to reject legacy enrollment, verification, and disable
 requests without changing account state. Enrollment, recovery, and
 secure disabling must be implemented and tested before exposing 2FA.
+
+## Google Play release
+
+Google Play takes an Android App Bundle, not an APK, and it needs a version code
+that increases with every upload. Current values live in `app.json`:
+`expo.version` is the user-visible version name, `expo.android.versionCode` is
+the number Play compares on each upload. Bump `versionCode` by one for every
+submission, including closed-test builds.
+
+- Target API level: Expo SDK 57 compiles and targets Android 16 (API level 36),
+  which is what Play requires for new apps and updates since 31 August 2026.
+- Permissions: the app declares camera, coarse and fine location. Audio
+  recording was declared but never used and has been removed; keep the list to
+  permissions the app actually requests at runtime, because Play reviews
+  sensitive permissions and rejects unnecessary ones.
+- Signing: Play App Signing holds the app signing key. The key in
+  `ANDROID_KEYSTORE_BASE64` is the upload key. After the first upload, Play
+  Console shows the app signing certificate's SHA-1 under Setup > App signing.
+  That SHA-1, not the upload key's, has to be registered in Firebase for
+  Google sign-in to work in the build users download.
+
+Build the bundle locally, with the upload key in the debug signing slot that
+Expo's prebuilt Gradle project uses:
+
+```bash
+npm ci
+export VIBEMATCH_BUILD_ENV=production
+export EXPO_PUBLIC_API_URL=https://social-discovery-app-zeta.vercel.app/api
+npm run validate:release
+npx expo prebuild --platform android --no-install
+cp /secure/path/debug.keystore android/app/debug.keystore
+cd android
+./gradlew bundleRelease --no-daemon
+# client/android/app/build/outputs/bundle/release/app-release.aab
+```
+
+The GitHub **Build Android App Bundle (Play upload)** workflow runs the same
+steps and needs `ANDROID_KEYSTORE_BASE64` plus the `production` environment's
+`EXPO_PUBLIC_API_URL`. Neither workflow uploads to Play; the bundle is
+downloaded from the run and uploaded in Play Console.
