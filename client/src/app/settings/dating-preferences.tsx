@@ -90,5 +90,5 @@ const styles = StyleSheet.create({
   loadingWrap: { alignItems: 'center', paddingVertical: 30 },
   loading: { ...T.small, marginTop: 8 },
   cancelWrap: { alignItems: 'center', paddingVertical: 16 },
-  cancel: { ...T.small, color: D.muted, fontWeight: '600' },
+  cancel: { ...T.small, color: D.muted, fontWeight: '500' },
 });

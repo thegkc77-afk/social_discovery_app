@@ -191,6 +191,6 @@ export default function SettingsHomeScreen() {
 
 const styles = StyleSheet.create({
   error: { ...T.small, color: '#9D174D', marginTop: 8, marginHorizontal: 4 },
-  footer: { textAlign: 'center', fontSize: 12.5, fontWeight: '600', color: D.muted2, marginTop: 26 },
+  footer: { textAlign: 'center', fontSize: 12.5, fontWeight: '500', color: D.muted2, marginTop: 26 },
   version: { textAlign: 'center', fontSize: 11, fontWeight: '500', color: D.muted2, marginTop: 4 },
 });

@@ -87,5 +87,5 @@ export default function DiscoveryDistanceScreen() {
 const styles = StyleSheet.create({
   error: { ...T.small, color: '#9D174D', marginBottom: 10, marginHorizontal: 4 },
   loading: { ...T.small, marginVertical: 12, marginHorizontal: 4 },
-  cancel: { textAlign: 'center', marginTop: 14, ...T.small, color: D.muted, fontWeight: '600' },
+  cancel: { textAlign: 'center', marginTop: 14, ...T.small, color: D.muted, fontWeight: '500' },
 });

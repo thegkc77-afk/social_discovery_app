@@ -128,5 +128,5 @@ const styles = StyleSheet.create({
   emptyText: { ...T.small },
   note: { ...T.caption, marginTop: 16, marginHorizontal: 6, lineHeight: 16 },
   refresh: { alignItems: 'center', paddingVertical: 14 },
-  refreshText: { ...T.small, color: D.pink600, fontWeight: '700' },
+  refreshText: { ...T.small, color: D.pink600, fontWeight: '500' },
 });

@@ -149,5 +149,5 @@ const styles = StyleSheet.create({
   },
   ageValue: { ...T.rowTitle, minWidth: 26, textAlign: 'center' },
   cancelWrap: { alignItems: 'center', paddingVertical: 16 },
-  cancel: { ...T.small, color: D.muted, fontWeight: '600' },
+  cancel: { ...T.small, color: D.muted, fontWeight: '500' },
 });

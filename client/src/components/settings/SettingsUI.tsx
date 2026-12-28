@@ -258,7 +258,12 @@ const styles = StyleSheet.create({
   headerTitle: { ...T.screenTitle, flex: 1, textAlign: 'center' },
   scrollContent: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 44 },
   screenSubtitle: { ...T.small, marginBottom: 12, marginHorizontal: 4 },
-  sectionTitle: { ...T.eyebrow, marginTop: 16, marginBottom: 8, marginLeft: 4 },
+  // Sentence case at normal weight: the uppercase eyebrow style at 11px with
+  // tracking reads as heavy, smudged text on a phone.
+  sectionTitle: {
+    fontSize: 13, lineHeight: 17, fontWeight: '500', color: D.muted,
+    marginTop: 16, marginBottom: 8, marginLeft: 4,
+  },
   sectionCard: { ...card, paddingHorizontal: 14, paddingVertical: 2 },
   row: { flexDirection: 'row', alignItems: 'center', minHeight: 54, paddingVertical: 10 },
   rowBorder: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: D.line, marginLeft: 46 },
@@ -269,7 +274,7 @@ const styles = StyleSheet.create({
   rowTextWrap: { flex: 1, paddingRight: 10 },
   rowTitle: { ...T.rowTitle, marginBottom: 2 },
   rowSubtitle: { ...T.small, color: D.muted },
-  rowValue: { ...T.small, color: D.pink600, fontWeight: '600', marginRight: 6 },
+  rowValue: { ...T.small, color: D.pink600, fontWeight: '500', marginRight: 6 },
   radio: {
     width: 22, height: 22, borderRadius: 11, borderWidth: 1.8, borderColor: D.line,
     alignItems: 'center', justifyContent: 'center', marginRight: 12,
@@ -282,12 +287,15 @@ const styles = StyleSheet.create({
     borderWidth: 1.2, borderColor: D.line, backgroundColor: D.surface,
   },
   chipActive: { borderColor: D.pink, backgroundColor: D.pink50 },
-  chipText: { ...T.small, color: D.ink2, fontWeight: '600' },
+  chipText: { ...T.small, color: D.ink2, fontWeight: '500' },
   chipTextActive: { color: D.pink600 },
   primaryBtn: {
     marginTop: 22, height: 54, borderRadius: R.pill, backgroundColor: D.pink,
     alignItems: 'center', justifyContent: 'center',
   },
   primaryBtnText: { color: '#FFFFFF', fontSize: 15.5, fontWeight: '700', letterSpacing: 0.2 },
-  fieldLabel: { ...T.eyebrow, marginTop: 14, marginBottom: 6, marginLeft: 4 },
+  fieldLabel: {
+    fontSize: 13, lineHeight: 17, fontWeight: '500', color: D.muted,
+    marginTop: 14, marginBottom: 6, marginLeft: 4,
+  },
 });

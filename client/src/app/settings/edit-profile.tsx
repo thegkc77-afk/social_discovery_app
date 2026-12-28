@@ -318,7 +318,7 @@ export default function EditProfileScreen() {
         </>
       ) : null}
 
-      <Modal visible={promptPickerOpen} transparent animationType="fade" onRequestClose={() => setPromptPickerOpen(false)}>
+      <Modal visible={promptPickerOpen} transparent animationType="slide" onRequestClose={() => setPromptPickerOpen(false)}>
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
             <Text style={styles.modalTitle}>Choose a prompt</Text>
@@ -338,7 +338,7 @@ export default function EditProfileScreen() {
         </View>
       </Modal>
 
-      <Modal visible={locationOpen} transparent animationType="fade" onRequestClose={() => setLocationOpen(false)}>
+      <Modal visible={locationOpen} transparent animationType="slide" onRequestClose={() => setLocationOpen(false)}>
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
             <Text style={styles.modalTitle}>Update location</Text>
@@ -389,7 +389,7 @@ const styles = StyleSheet.create({
   },
   photo: { width: '100%', height: '100%' },
   addPhoto: { borderWidth: 1.4, borderStyle: 'dashed', borderColor: D.pink100 },
-  addPhotoText: { ...T.caption, color: D.pink600, marginTop: 4, fontWeight: '700' },
+  addPhotoText: { ...T.caption, color: D.pink600, marginTop: 4, fontWeight: '500' },
   removePhoto: {
     position: 'absolute', top: 4, right: 4, width: 22, height: 22, borderRadius: 11,
     backgroundColor: 'rgba(26,17,25,0.72)', alignItems: 'center', justifyContent: 'center',
@@ -399,7 +399,7 @@ const styles = StyleSheet.create({
   promptHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 },
   promptTitle: { ...T.rowTitle, flex: 1, paddingRight: 8 },
   cancelWrap: { alignItems: 'center', paddingVertical: 16 },
-  cancel: { ...T.small, color: D.muted, fontWeight: '600' },
+  cancel: { ...T.small, color: D.muted, fontWeight: '500' },
   modalBackdrop: { flex: 1, backgroundColor: 'rgba(26,17,25,0.45)', justifyContent: 'center', padding: 22 },
   modalCard: { ...card, padding: 18 },
   modalTitle: { ...T.title, marginBottom: 12 },

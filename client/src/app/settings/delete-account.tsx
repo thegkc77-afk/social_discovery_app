@@ -81,7 +81,11 @@ export default function DeleteAccountScreen() {
 
   return (
     <SettingsScreen title="Delete Account" subtitle="This is permanent. It is not the same as logging out.">
-      {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
+      {error ? (
+        <View style={styles.errorBox}>
+          <Text accessibilityRole="alert" style={styles.error}>{error}</Text>
+        </View>
+      ) : null}
 
       <View style={styles.warningCard}>
         <View style={styles.warningHeader}>
@@ -89,7 +93,10 @@ export default function DeleteAccountScreen() {
           <Text style={styles.warningTitle}>What gets deleted</Text>
         </View>
         {DELETED_ITEMS.map((item) => (
-          <Text key={item} style={styles.bullet}>• {item}</Text>
+          <View key={item} style={styles.bulletRow}>
+            <Text style={styles.bulletDot}>•</Text>
+            <Text style={styles.bullet}>{item}</Text>
+          </View>
         ))}
         <Text style={styles.warningFoot}>
           We keep no profile data afterwards. Reports you filed are removed too. There is no undo.
@@ -104,7 +111,7 @@ export default function DeleteAccountScreen() {
             onChangeText={setReason}
             style={styles.reasonInput}
             placeholder="Tell us, it helps us fix things"
-            placeholderTextColor={D.muted2}
+            placeholderTextColor="#C6BCC4"
             multiline
             maxLength={300}
             editable={!busy}
@@ -131,7 +138,7 @@ export default function DeleteAccountScreen() {
             keyboardType="number-pad"
             maxLength={6}
             placeholder="000000"
-            placeholderTextColor={D.muted2}
+            placeholderTextColor="#C6BCC4"
             editable={!busy}
           />
 
@@ -150,11 +157,17 @@ export default function DeleteAccountScreen() {
 }
 
 const styles = StyleSheet.create({
-  error: { ...T.small, color: '#9D174D', marginVertical: 8, marginHorizontal: 4 },
+  errorBox: {
+    backgroundColor: '#FDECEC', borderRadius: R.md, borderWidth: 1, borderColor: '#F3C9C9',
+    paddingHorizontal: 12, paddingVertical: 10, marginTop: 12, marginBottom: 4,
+  },
+  error: { ...T.small, color: '#9D174D' },
   warningCard: { ...card, borderWidth: 1.2, borderColor: '#F3C9C9', backgroundColor: '#FFF7F7', padding: 16, marginBottom: 8 },
   warningHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 10 },
   warningTitle: { ...T.headline, color: '#B91C1C' },
-  bullet: { ...T.body, lineHeight: 21, color: D.ink2 },
+  bulletRow: { flexDirection: 'row', paddingRight: 4, marginBottom: 4 },
+  bulletDot: { ...T.body, lineHeight: 21, color: D.ink2, width: 14 },
+  bullet: { ...T.body, lineHeight: 21, color: D.ink2, flex: 1 },
   warningFoot: { ...T.caption, marginTop: 10, color: '#9D174D' },
   reasonInput: {
     borderWidth: 1.2, borderColor: D.line, borderRadius: R.md, backgroundColor: D.surface,
@@ -168,8 +181,8 @@ const styles = StyleSheet.create({
   },
   notice: { ...T.small, color: D.ink2, marginVertical: 10, marginHorizontal: 4 },
   cancelWrap: { alignItems: 'center', paddingVertical: 12 },
-  cancel: { ...T.small, color: D.muted, fontWeight: '600' },
-  resend: { ...T.small, color: D.pink600, fontWeight: '700' },
+  cancel: { ...T.small, color: D.muted, fontWeight: '500' },
+  resend: { ...T.small, color: D.pink600, fontWeight: '500' },
   busyRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: 10 },
   busyText: { ...T.caption },
 });
