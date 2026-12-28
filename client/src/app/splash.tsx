@@ -62,7 +62,7 @@ export default function SplashScreen() {
         const token = await getAccessToken();
         if (!token || token === 'mock-otp-token') {
           await clearAuthStorage();
-          if (isMounted) router.replace('/intro');
+          if (isMounted) router.replace('/onboarding/email');
           return;
         }
         const progress = await fetchProfileCompletion();

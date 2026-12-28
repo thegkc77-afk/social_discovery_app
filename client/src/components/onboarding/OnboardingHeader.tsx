@@ -15,7 +15,7 @@ interface OnboardingHeaderProps {
 
 const SEGMENTS = 5;
 
-export default function OnboardingHeader({ progress, onBackPress, hideBack, fallbackRoute = '/intro' }: OnboardingHeaderProps) {
+export default function OnboardingHeader({ progress, onBackPress, hideBack, fallbackRoute = '/onboarding/email' }: OnboardingHeaderProps) {
   const router = useRouter();
 
   const handleBack = () => {

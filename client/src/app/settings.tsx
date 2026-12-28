@@ -81,7 +81,7 @@ export default function SettingsScreen() {
       await deleteAccount();
       await logoutUser();
       setDeleteVisible(false);
-      router.replace('/intro');
+      router.replace('/onboarding/email');
     } catch (error) {
       setDeleteError(error instanceof Error ? error.message : 'Your account could not be deleted. Try again.');
     } finally { setDeleteBusy(false); }
