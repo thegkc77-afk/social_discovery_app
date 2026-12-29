@@ -7,13 +7,12 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { OnboardingProvider } from '../context/OnboardingContext';
 import { FONT_FILES } from '../components/ui/AppText';
 import OnboardingRouteGuard from '../components/OnboardingRouteGuard';
-import { registerPushToken } from '../services/notifications';
 
 export default function RootLayout() {
   const [fontsLoaded] = useFonts(FONT_FILES);
   const router = useRouter();
-  // Ask for notification permission once, for a session that already exists.
-  useEffect(() => { void registerPushToken(); }, []);
+  // Notification permission is asked for after sign-in, from the tabs layout,
+  // never while the app is opening: see components/PushPermissionPrompt.
 
   // A tapped push opens the screen it is about: a like opens that person's
   // profile, a match or a chat opens the conversation.

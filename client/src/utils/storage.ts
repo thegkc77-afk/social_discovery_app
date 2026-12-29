@@ -7,6 +7,7 @@ const KEYS = {
   REFRESH_TOKEN: 'vibematch_refresh_token',
   USER: 'vibematch_user_profile',
   ONBOARDING_COMPLETED: 'vibematch_onboarding_completed',
+  PUSH_PROMPT: 'vibematch_push_prompt_state',
 };
 
 const isWeb = Platform.OS === 'web';
@@ -83,6 +84,21 @@ export const setOnboardingCompleted = async (completed: boolean): Promise<void> 
 export const isOnboardingCompleted = async (): Promise<boolean> => {
   const val = await getSecureItem(KEYS.ONBOARDING_COMPLETED);
   return val === 'true';
+};
+
+/**
+ * How the notification question was answered on this device. It is kept across
+ * sign-outs on purpose: nobody wants to be asked again every time they log in.
+ */
+export type PushPromptState = 'granted' | 'declined' | 'declined_twice';
+
+export const getPushPromptState = async (): Promise<PushPromptState | null> => {
+  const value = await getSecureItem(KEYS.PUSH_PROMPT);
+  return value === 'granted' || value === 'declined' || value === 'declined_twice' ? value : null;
+};
+
+export const setPushPromptState = async (state: PushPromptState): Promise<void> => {
+  await setSecureItem(KEYS.PUSH_PROMPT, state);
 };
 
 export const clearAuthStorage = async (): Promise<void> => {

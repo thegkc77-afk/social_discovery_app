@@ -16,7 +16,6 @@ import { requestGoogleIdToken } from '../../services/googleAuth';
 import OnboardingHeader from '../../components/onboarding/OnboardingHeader';
 import { sendEmailOTP, verifyEmailOTP, signInWithGoogle, AuthApiError } from '../../services/auth';
 import { setOnboardingCompleted } from '../../utils/storage';
-import { registerPushToken } from '../../services/notifications';
 import { onboardingRoute } from '../../utils/onboarding-route';
 import { useOnboarding } from '../../context/OnboardingContext';
 
@@ -155,7 +154,6 @@ export default function EmailOnboardingScreen() {
       const res = await signInWithGoogle(idToken, acceptedTerms);
       if (res?.user?.email) onboarding.setEmail(res.user.email);
       await setOnboardingCompleted(res.onboarding?.completed === true);
-      void registerPushToken();
       await routeAfterSignIn(onboardingRoute(res.onboarding));
     } catch (e: any) {
       setGoogleNotice(e?.message || 'Google sign-in failed. Try again.');
@@ -211,7 +209,6 @@ export default function EmailOnboardingScreen() {
       if (res && res.token) {
         onboarding.setEmail(email.trim());
         await setOnboardingCompleted(res.onboarding?.completed === true);
-        void registerPushToken();
         await routeAfterSignIn(onboardingRoute(res.onboarding));
       } else {
         setNotice({ message: 'Invalid verification code. Please try again.', error: true });
