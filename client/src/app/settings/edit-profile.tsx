@@ -18,6 +18,7 @@ import {
   type ProfilePrompt,
 } from '../../services/settings';
 import { fetchAvailableInterests, fetchAvailableIntents, updateBasicProfile, saveUserInterests, saveUserIntents, saveUserLocation, saveUserPhotos } from '../../services/users';
+import { searchPlaces } from '../../services/geo';
 import type { ProfilePhotoInput } from '../../services/profilePhotos';
 import { formatLocationName } from '../../utils/location';
 
@@ -140,11 +141,13 @@ export default function EditProfileScreen() {
     setLocationBusy(true);
     setLocationError('');
     try {
-      const results = await Location.geocodeAsync(city);
+      // The server lookup answers city names and PIN codes on every Android
+      // build; the phone's own geocoder is missing on some of them.
+      const results = await searchPlaces(city);
       const first = results[0];
-      if (!first) { setLocationError('That place could not be found. Try a nearby city name.'); return; }
-      await saveUserLocation(city, first.latitude, first.longitude, 'manual');
-      setLocationName(city);
+      if (!first) { setLocationError('That place could not be found. Try a nearby city name or a PIN code.'); return; }
+      await saveUserLocation(first.name, first.latitude, first.longitude, 'manual');
+      setLocationName(first.name);
       setManualCity('');
       setLocationOpen(false);
     } catch (e) {

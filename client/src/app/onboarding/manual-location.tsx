@@ -1,12 +1,21 @@
-import React, { useRef, useState } from 'react';
-import { View, StyleSheet, TouchableOpacity, FlatList, KeyboardAvoidingView, Platform } from 'react-native';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  View,
+  StyleSheet,
+  TouchableOpacity,
+  FlatList,
+  KeyboardAvoidingView,
+  Platform,
+  ActivityIndicator,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Text, TextInput } from '../../components/ui/AppText';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { ArrowLeft, Search, MapPin, X, Check } from 'lucide-react-native';
+import { ArrowLeft, Search, MapPin, X, Check, CheckCircle2 } from 'lucide-react-native';
 import { Colors } from '../../constants/theme';
 import { useOnboarding } from '../../context/OnboardingContext';
-import { completeProfileOnboarding, saveUserLocation } from '../../services/users';
+import { completeProfileOnboarding, saveUserLocation, ProfileRequestError } from '../../services/users';
+import { searchPlaces } from '../../services/geo';
 import { safeBack } from '../../utils/navigation';
 
 const POPULAR_CITIES = [
@@ -22,43 +31,171 @@ const POPULAR_CITIES = [
   { id: '10', name: 'New York', state: 'United States', latitude: 40.7128, longitude: -74.006 },
 ];
 
+type Place = {
+  key: string;
+  name: string;
+  detail: string;
+  latitude: number;
+  longitude: number;
+};
+
+const POPULAR_ROWS: Place[] = POPULAR_CITIES.map((city) => ({
+  key: `popular-${city.id}`,
+  name: city.name,
+  detail: city.state,
+  latitude: city.latitude,
+  longitude: city.longitude,
+}));
+
+/** "Patna, Bihar, India" -> name "Patna", detail "Bihar, India" for the row. */
+function splitLabel(label: string): { name: string; detail: string } {
+  const parts = label.split(',').map((part) => part.trim()).filter(Boolean);
+  return { name: parts[0] || label, detail: parts.slice(1).join(', ') };
+}
+
+const SEARCH_DEBOUNCE_MS = 350;
+const CONFIRM_VISIBLE_MS = 700;
+
 export default function ManualLocationScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ returnTo?: string }>();
   const destination = params.returnTo === 'explore' ? '/explore' : params.returnTo === 'talk-now' ? '/talk-now' : null;
   const onboarding = useOnboarding();
-  const [search, setSearch] = useState('');
-  const [selectedCity, setSelectedCity] = useState<string | null>(null);
-  const sending = useRef(false);
+
+  const [query, setQuery] = useState('');
+  const [results, setResults] = useState<Place[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState('');
+  const [savingKey, setSavingKey] = useState<string | null>(null);
+  const [savedLabel, setSavedLabel] = useState('');
   const [saveError, setSaveError] = useState('');
 
-  const filteredCities = POPULAR_CITIES.filter(
-    (c) =>
-      c.name.toLowerCase().includes(search.toLowerCase()) ||
-      c.state.toLowerCase().includes(search.toLowerCase())
-  );
+  const sending = useRef(false);
+  const navTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const handleSelectCity = async (city: (typeof POPULAR_CITIES)[0]) => {
+  useEffect(() => () => {
+    if (navTimer.current) clearTimeout(navTimer.current);
+  }, []);
+
+  const trimmedQuery = query.trim();
+
+  // Typing searches for any city or PIN code; the built-in list stays for the
+  // common cases and as the offline fallback.
+  useEffect(() => {
+    if (trimmedQuery.length < 2) {
+      setResults([]);
+      setSearching(false);
+      setSearchError('');
+      return;
+    }
+    let active = true;
+    setSearching(true);
+    setSearchError('');
+    const timer = setTimeout(() => {
+      void searchPlaces(trimmedQuery)
+        .then((places) => {
+          if (!active) return;
+          setResults(places.map((place, index) => {
+            const { name, detail } = splitLabel(place.name);
+            return {
+              key: `result-${index}-${place.latitude}-${place.longitude}`,
+              name,
+              detail,
+              latitude: place.latitude,
+              longitude: place.longitude,
+            };
+          }));
+          setSearching(false);
+        })
+        .catch((error) => {
+          if (!active) return;
+          setResults([]);
+          setSearching(false);
+          setSearchError(error instanceof Error ? error.message : 'Could not search for that place.');
+        });
+    }, SEARCH_DEBOUNCE_MS);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      setSearching(false);
+    };
+  }, [trimmedQuery]);
+
+  const popularRows = useMemo(() => {
+    if (!trimmedQuery) return POPULAR_ROWS;
+    const needle = trimmedQuery.toLowerCase();
+    return POPULAR_ROWS.filter(
+      (row) => row.name.toLowerCase().includes(needle) || row.detail.toLowerCase().includes(needle),
+    );
+  }, [trimmedQuery]);
+
+  // Search results first, then any built-in city that still matches the query.
+  const rows = useMemo(() => {
+    if (!trimmedQuery) return popularRows;
+    const seen = new Set(results.map((row) => row.name.toLowerCase()));
+    return [...results, ...popularRows.filter((row) => !seen.has(row.name.toLowerCase()))];
+  }, [results, popularRows, trimmedQuery]);
+
+  const goTo = (href: string) => {
+    if (navTimer.current) clearTimeout(navTimer.current);
+    navTimer.current = setTimeout(() => {
+      router.push(href as Parameters<typeof router.push>[0]);
+    }, CONFIRM_VISIBLE_MS);
+  };
+
+  const handleSelect = async (place: Place) => {
     if (sending.current) return;
     sending.current = true;
-    setSelectedCity(city.name);
+    setSavingKey(place.key);
     setSaveError('');
-    const locationString = `${city.name}, ${city.state}`;
+    setSavedLabel('');
+    const locationString = [place.name, place.detail].filter(Boolean).join(', ');
     try {
-      await saveUserLocation(locationString, city.latitude, city.longitude, 'manual');
-      onboarding.setLocation(locationString, { latitude: city.latitude, longitude: city.longitude });
-      if (destination) router.replace(destination);
-      else {
-        await completeProfileOnboarding();
-        router.push('/onboarding/profile-complete' as Parameters<typeof router.push>[0]);
+      await saveUserLocation(locationString, place.latitude, place.longitude, 'manual');
+      onboarding.setLocation(locationString, { latitude: place.latitude, longitude: place.longitude });
+      if (destination) {
+        setSavedLabel(locationString);
+        if (navTimer.current) clearTimeout(navTimer.current);
+        navTimer.current = setTimeout(() => router.replace(destination), CONFIRM_VISIBLE_MS);
+        return;
       }
+      try {
+        await completeProfileOnboarding();
+      } catch (error) {
+        // 409 means another onboarding step is still open. The location itself
+        // is saved, so let the route guard send the user to that step instead of
+        // trapping them here.
+        if (!(error instanceof ProfileRequestError && error.status === 409)) throw error;
+      }
+      setSavedLabel(locationString);
+      // The face check is gone, so the last step goes straight to the finish.
+      goTo('/onboarding/profile-complete');
     } catch (error) {
-      setSaveError(error instanceof Error ? error.message : 'Could not save your location. Tap the city to try again.');
+      setSaveError(error instanceof Error ? error.message : 'Could not save your location. Tap the place to try again.');
     } finally {
       sending.current = false;
-      setSelectedCity(null);
+      setSavingKey(null);
     }
   };
+
+  // The keyboard's search key acts on what is on screen, so typing a city and
+  // pressing enter finishes the step instead of doing nothing.
+  const handleSubmit = () => {
+    if (sending.current) return;
+    const typed = trimmedQuery;
+    if (!typed) return;
+    const exact = rows.find((row) => row.name.toLowerCase() === typed.toLowerCase());
+    const first = exact || rows[0];
+    if (first) {
+      void handleSelect(first);
+      return;
+    }
+    if (!searching) {
+      setSearchError(`No place matched "${typed}". Try a nearby city or a PIN code.`);
+    }
+  };
+
+  const disabled = savingKey !== null;
 
   return (
     <SafeAreaView style={styles.container}>
@@ -84,52 +221,72 @@ export default function ManualLocationScreen() {
           <View style={styles.searchWrapper}>
             <Search size={20} color={Colors.textMuted} style={styles.searchIcon} />
             <TextInput
-              value={search}
-              onChangeText={setSearch}
-              placeholder="Search city, state or country..."
+              value={query}
+              onChangeText={setQuery}
+              onSubmitEditing={handleSubmit}
+              returnKeyType="search"
+              placeholder="Search city or PIN code..."
               placeholderTextColor={Colors.textMuted}
               style={styles.searchInput}
               autoFocus
+              editable={!disabled}
             />
-            {search.length > 0 && (
-              <TouchableOpacity onPress={() => setSearch('')} style={styles.clearBtn}>
+            {query.length > 0 && (
+              <TouchableOpacity onPress={() => setQuery('')} style={styles.clearBtn}>
                 <X size={16} color={Colors.textMuted} />
               </TouchableOpacity>
             )}
           </View>
         </View>
 
-        {saveError ? <Text accessibilityRole="alert" style={{ color: '#9E284C', margin: 12 }}>{saveError}</Text> : null}
+        {savedLabel ? (
+          <View style={styles.savedBanner}>
+            <CheckCircle2 size={18} color="#1B7F4B" />
+            <Text style={styles.savedText}>Location saved: {savedLabel}</Text>
+          </View>
+        ) : null}
+        {saveError ? <Text accessibilityRole="alert" style={styles.errorText}>{saveError}</Text> : null}
+        {searchError ? <Text accessibilityRole="alert" style={styles.errorText}>{searchError}</Text> : null}
+
         {/* Cities List */}
         <View style={styles.listSection}>
-          <Text style={styles.sectionLabel}>POPULAR CITIES</Text>
+          <Text style={styles.sectionLabel}>
+            {trimmedQuery ? 'SEARCH RESULTS' : 'POPULAR CITIES'}
+          </Text>
+          {searching ? (
+            <View style={styles.searchingRow}>
+              <ActivityIndicator color={Colors.pink} size="small" />
+              <Text style={styles.searchingText}>Searching...</Text>
+            </View>
+          ) : null}
           <FlatList
-            data={filteredCities}
-            keyExtractor={(item) => item.id}
+            data={rows}
+            keyExtractor={(item) => item.key}
+            keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
             renderItem={({ item }) => {
-              const isSelected = selectedCity === item.name;
+              const isSaving = savingKey === item.key;
               return (
                 <TouchableOpacity
-                  onPress={() => handleSelectCity(item)}
-                  disabled={selectedCity !== null}
+                  onPress={() => { void handleSelect(item); }}
+                  disabled={disabled}
                   activeOpacity={0.7}
-                  style={[styles.cityRow, isSelected && styles.cityRowSelected]}
+                  style={[styles.cityRow, isSaving && styles.cityRowSelected]}
                 >
                   <View style={styles.pinWrapper}>
-                    <MapPin size={18} color={isSelected ? Colors.white : Colors.pink} />
+                    <MapPin size={18} color={isSaving ? Colors.white : Colors.pink} />
                   </View>
                   <View style={styles.cityInfo}>
-                    <Text style={[styles.cityName, isSelected && styles.cityNameSelected]}>
+                    <Text style={[styles.cityName, isSaving && styles.cityNameSelected]}>
                       {item.name}
                     </Text>
-                    <Text style={styles.cityState}>{item.state}</Text>
+                    {item.detail ? <Text style={styles.cityState}>{item.detail}</Text> : null}
                   </View>
-                  {isSelected && (
+                  {isSaving ? (
                     <View style={styles.checkWrapper}>
-                      <Check size={18} color={Colors.pink} strokeWidth={2.5} />
+                      <ActivityIndicator color={Colors.pink} size="small" />
                     </View>
-                  )}
+                  ) : null}
                 </TouchableOpacity>
               );
             }}
@@ -138,7 +295,9 @@ export default function ManualLocationScreen() {
                 <MapPin size={36} color={Colors.textMuted} opacity={0.5} />
                 <Text style={styles.emptyTitle}>No locations found</Text>
                 <Text style={styles.emptySubtitle}>
-                  Try searching for another city or country.
+                  {trimmedQuery
+                    ? `Nothing matched "${trimmedQuery}". Try a nearby city or a PIN code.`
+                    : 'Search for a city or a PIN code to set your location.'}
                 </Text>
               </View>
             }
@@ -210,6 +369,41 @@ const styles = StyleSheet.create({
   },
   clearBtn: {
     padding: 4,
+  },
+  savedBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginHorizontal: 20,
+    marginBottom: 8,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    backgroundColor: '#E9F7EF',
+    borderWidth: 1,
+    borderColor: '#BFE3CE',
+  },
+  savedText: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#1B7F4B',
+  },
+  errorText: {
+    color: '#9E284C',
+    marginHorizontal: 20,
+    marginBottom: 8,
+    fontSize: 13,
+  },
+  searchingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 8,
+  },
+  searchingText: {
+    fontSize: 13,
+    color: Colors.textSecondary,
   },
   listSection: {
     flex: 1,

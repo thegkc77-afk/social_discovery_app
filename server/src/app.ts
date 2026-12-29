@@ -9,6 +9,7 @@ import { ensureSchema } from './db/schema.js';
 
 import authRoutes from './routes/auth.routes.js';
 import profileRoutes from './routes/profile.routes.js';
+import geoRoutes from './routes/geo.routes.js';
 import catalogRoutes from './routes/catalog.routes.js';
 import usersRoutes from './routes/users.routes.js';
 import talkNowRoutes from './routes/talkNow.routes.js';
@@ -65,6 +66,9 @@ export function createApp() {
 
   app.use('/api/auth', authRoutes);
   app.use('/api/profile', profileRoutes);
+  // Place lookup stays reachable during onboarding, so it is gated on a session
+  // but not on a finished onboarding.
+  app.use('/api/geo', authMiddleware, geoRoutes);
   app.use('/api', catalogRoutes);
   app.use('/api/users', authMiddleware, requireCompleteOnboarding, usersRoutes);
   app.use('/api/talk-now', authMiddleware, requireCompleteOnboarding, talkNowRoutes);
