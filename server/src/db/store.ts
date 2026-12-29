@@ -684,11 +684,33 @@ class DatabaseStore {
     const needle = query.trim().toLowerCase();
     if (!needle) return [];
     const candidates = await this.getActiveUsersForDiscovery(excludeId);
+    // Hobbies and gaming interests are what the profile shows as vibes too, so
+    // a vibe search has to reach them, not just the onboarding interests. One
+    // query for the whole page rather than one per candidate.
+    const tags = await this.getTagsForUsers(candidates.map((user) => user.id));
     return candidates
       .filter((user) =>
         user.name.toLowerCase().includes(needle) ||
-        user.interests.some((interest) => interest.toLowerCase().includes(needle)))
+        user.interests.some((interest) => interest.toLowerCase().includes(needle)) ||
+        (tags.get(user.id) ?? []).some((tag) => tag.toLowerCase().includes(needle)))
       .slice(0, Math.max(1, Math.min(limit, 50)));
+  }
+
+  /** Every hobby and gaming interest for a page of users, in one query. */
+  public async getTagsForUsers(userIds: string[]): Promise<Map<string, string[]>> {
+    const map = new Map<string, string[]>();
+    if (!userIds.length) return map;
+    const marks = placeholders(userIds.length);
+    const rows = await all<{ user_id: string; value: string }>(
+      `SELECT user_id, value FROM user_profile_tags WHERE user_id IN (${marks}) ORDER BY value`,
+      userIds
+    );
+    for (const row of rows) {
+      const list = map.get(row.user_id) ?? [];
+      list.push(row.value);
+      map.set(row.user_id, list);
+    }
+    return map;
   }
 
   /** Active Talk Now topics for a page of users, resolved in one query. */
