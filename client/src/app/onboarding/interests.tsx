@@ -194,7 +194,7 @@ export default function InterestsScreen() {
       <StatusBar barStyle="dark-content" backgroundColor="#FFF1F5" />
 
       {/* Same five-segment bar as the steps around it; the step is the fourth. */}
-      <OnboardingHeader progress={4 / 5} fallbackRoute="/onboarding/photos" />
+      <OnboardingHeader progress={5 / 6} fallbackRoute="/onboarding/bio" />
 
       <ScrollView
         contentContainerStyle={styles.scrollContent}

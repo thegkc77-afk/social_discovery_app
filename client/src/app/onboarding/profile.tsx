@@ -115,7 +115,7 @@ export default function ProfileInfoScreen() {
 
   return (
     <SafeAreaView style={styles.container}>
-      <OnboardingHeader progress={2 / 5} />
+      <OnboardingHeader progress={2 / 6} />
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={styles.keyboardView}

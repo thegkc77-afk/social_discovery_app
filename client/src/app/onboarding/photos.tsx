@@ -120,7 +120,7 @@ export default function PhotosScreen() {
       }
       setFailedCount(0);
       onboarding.setPhotos(outcome.saved);
-      router.push('/onboarding/interests');
+      router.push('/onboarding/bio');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save photos. Try again.');
     } finally {
@@ -131,7 +131,7 @@ export default function PhotosScreen() {
 
   return (
     <SafeAreaView style={styles.container}>
-      <OnboardingHeader progress={3 / 5} />
+      <OnboardingHeader progress={3 / 6} />
       <ScrollView contentContainerStyle={styles.scrollContent}>
         <View style={styles.headerTextSection}>
           <Text style={styles.title}>Add your best photos</Text>

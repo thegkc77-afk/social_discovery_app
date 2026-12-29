@@ -65,7 +65,7 @@ export default function IntentScreen() {
 
   return (
     <SafeAreaView style={styles.container}>
-      <OnboardingHeader progress={5 / 5} />
+      <OnboardingHeader progress={6 / 6} />
       <ScrollView contentContainerStyle={styles.scrollContent}>
         <View style={styles.headerTextSection}>
           <Text style={styles.title}>What kind of connection are you looking for?</Text>
