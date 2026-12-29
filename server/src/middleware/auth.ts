@@ -8,9 +8,9 @@ export interface AuthenticatedRequest extends Request {
 }
 
 export async function resolveUserFromToken(token: string): Promise<User | null> {
-  let payload: { userId?: string; is2FA?: boolean };
+  let payload: { userId?: string; is2FA?: boolean; tv?: number };
   try {
-    payload = jwt.verify(token, ENV.JWT_SECRET, { algorithms: ['HS256'] }) as { userId?: string; is2FA?: boolean };
+    payload = jwt.verify(token, ENV.JWT_SECRET, { algorithms: ['HS256'] }) as { userId?: string; is2FA?: boolean; tv?: number };
   } catch {
     // A bad or expired token is the caller's problem: 401.
     return null;
@@ -19,7 +19,17 @@ export async function resolveUserFromToken(token: string): Promise<User | null> 
   // The lookup runs outside the try so a database failure surfaces as a 500
   // instead of masquerading as an invalid session.
   const user = await db.findUserById(payload.userId);
-  return user && user.accountStatus === 'active' ? user : null;
+  if (!user || user.accountStatus !== 'active') return null;
+
+  // A token is only good for the session version it was issued under. Signing
+  // out bumps that version on the account, so the token in a lost phone stops
+  // working immediately instead of waiting out its expiry. Tokens issued
+  // before this existed carry no version and read as 0, which is the default
+  // the column starts at, so this deploy does not sign anyone out.
+  const issuedVersion = typeof payload.tv === 'number' ? payload.tv : 0;
+  if (issuedVersion !== (user.tokenVersion ?? 0)) return null;
+
+  return user;
 }
 
 export async function getOptionalAuthUser(req: Request): Promise<User | null> {
@@ -50,8 +60,15 @@ export async function verifySocketToken(token: string): Promise<User | null> {
   return resolveUserFromToken(token);
 }
 
-export function generateToken(userId: string): string {
-  return jwt.sign({ userId }, ENV.JWT_SECRET, { expiresIn: '30d' });
+/**
+ * How long a session lasts before the person has to sign in again. A dating
+ * app holds photos and messages, so a month-long token was too much; two weeks
+ * still means nobody signs in constantly.
+ */
+export const SESSION_TTL_DAYS = 14;
+
+export function generateToken(userId: string, tokenVersion = 0): string {
+  return jwt.sign({ userId, tv: tokenVersion }, ENV.JWT_SECRET, { expiresIn: `${SESSION_TTL_DAYS}d` });
 }
 
 export function generate2FATempToken(userId: string): string {

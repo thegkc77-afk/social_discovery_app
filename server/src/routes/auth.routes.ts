@@ -69,7 +69,8 @@ function checkSendEligibility(email: string, ip: string): { allowed: boolean; re
 }
 
 function sanitizeUser(user: User) {
-  const { passwordHash, ...safe } = user;
+  // The session version is server bookkeeping; the client never needs it.
+  const { passwordHash, tokenVersion, ...safe } = user;
   return safe;
 }
 
@@ -250,7 +251,7 @@ const handleVerifyEmailOtp = async (req: any, res: Response) => {
   const onboarding = getOnboardingProgress(user);
   return res.json({
     success: true,
-    token: generateToken(user.id),
+    token: generateToken(user.id, user.tokenVersion ?? 0),
     user: sanitizeUser(user),
     isNewUser,
     terms: termsState(user),
@@ -343,7 +344,7 @@ const handleGoogleSignIn = async (req: any, res: Response) => {
   console.log('[Auth] Google sign-in accepted');
   return res.json({
     success: true,
-    token: generateToken(user.id),
+    token: generateToken(user.id, user.tokenVersion ?? 0),
     user: sanitizeUser(user),
     isNewUser,
     provider: identity.provider,
@@ -373,6 +374,19 @@ router.post('/2fa/disable', closed);
 router.get('/2fa/status', authMiddleware, async (_req: AuthenticatedRequest, res: Response) =>
   res.json({ success: true, twoFactorEnabled: false, phone: null, phoneMasked: null })
 );
+
+/**
+ * Signing out has to mean something on the server, not just on the phone that
+ * pressed the button. Bumping the session version kills every token issued
+ * before this call, on every device; the caller's own token dies too, which is
+ * exactly what a sign-out is.
+ */
+router.post('/logout', authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
+  if (!req.user) return res.status(401).json({ success: false, message: 'Authentication required' });
+  const tokenVersion = await db.bumpTokenVersion(req.user.id);
+  if (tokenVersion === null) return res.status(404).json({ success: false, message: 'Account not found' });
+  return res.json({ success: true, tokenVersion });
+});
 
 router.get('/me', authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
   if (!req.user) return res.status(401).json({ success: false, message: 'Not authenticated' });

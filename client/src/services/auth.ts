@@ -250,6 +250,19 @@ export const fetchCurrentUser = async (): Promise<AuthUser | null> => {
 export const logoutUser = async () => {
   disconnectSocket();
   invalidateProfileCache();
+  // Tell the server before the token is thrown away: it bumps the session
+  // version, so this sign-out also ends the session on any other device.
+  try {
+    const token = await getAccessToken();
+    if (token && token !== 'mock-otp-token') {
+      await fetchWithTimeout(`${API_BASE_URL}/auth/logout`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      }, 5000);
+    }
+  } catch {
+    // Offline sign-out still clears this device; the token expires on its own.
+  }
   try {
     await clearAuthStorage();
   } catch (e) {

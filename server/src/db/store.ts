@@ -37,6 +37,8 @@ export interface User {
   termsAcceptedAt?: string | null;
   phoneVerified?: boolean;
   twoFactorEnabled?: boolean;
+  /** Incremented to invalidate every token issued before the change. */
+  tokenVersion?: number;
   accountStatus: 'active' | 'suspended' | 'deleted';
   profileVisible?: boolean;
   discoveryRadiusKm?: number;
@@ -267,6 +269,19 @@ class DatabaseStore {
     return user;
   }
 
+  /**
+   * Invalidates every token issued for this account so far. The next sign-in
+   * gets a token carrying the new version; everything older stops working on
+   * the next request, on every device.
+   */
+  public async bumpTokenVersion(id: string): Promise<number | null> {
+    const row = await one<{ token_version: number }>(
+      'UPDATE users SET token_version = COALESCE(token_version, 0) + 1, updated_at = ? WHERE id = ? RETURNING token_version',
+      [new Date().toISOString(), id]
+    );
+    return row ? Number(row.token_version) : null;
+  }
+
   public async findUserById(id: string): Promise<User | undefined> {
     const row = await one<any>('SELECT * FROM users WHERE id = ?', [id]);
     if (!row) return undefined;
@@ -341,6 +356,7 @@ class DatabaseStore {
       termsAcceptedAt: row.terms_accepted_at ?? null,
       phoneVerified: Boolean(row.phone_verified),
       twoFactorEnabled: Boolean(row.two_factor_enabled),
+      tokenVersion: Number(row.token_version ?? 0),
       accountStatus: row.account_status,
       profileVisible: Boolean(row.profile_visible),
       discoveryRadiusKm: row.discovery_radius_km,

@@ -60,7 +60,7 @@ router.get('/', authMiddleware, async (req: AuthenticatedRequest, res: Response)
 
   // authMiddleware hydrated this user for this request already; reading the
   // same row again only added a second round trip to every profile open.
-  const { passwordHash, ...safe } = req.user;
+  const { passwordHash, tokenVersion, ...safe } = req.user;
   return res.json({
     success: true,
     data: safe,

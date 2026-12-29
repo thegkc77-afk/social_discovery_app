@@ -99,6 +99,11 @@ CREATE TABLE IF NOT EXISTS talk_now_sessions (
 -- told about it by polling rather than by a socket.
 ALTER TABLE talk_now_sessions ADD COLUMN IF NOT EXISTS matched_match_id TEXT;
 
+-- Session version. Every token carries the version it was issued under, and a
+-- sign-out bumps this column, which kills every token issued before it. Older
+-- tokens without a version read as 0, so nobody is signed out by this deploy.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 0;
+
 CREATE TABLE IF NOT EXISTS matches (
   id TEXT PRIMARY KEY,
   user_a_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
