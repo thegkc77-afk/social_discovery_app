@@ -173,17 +173,9 @@ const handleVerifyEmailOtp = async (req: any, res: Response) => {
     });
   }
 
-  // Terms are checked before the code is consumed, so someone who forgot the
-  // checkbox can tick it and submit the same code again.
-  const existingAccount = await db.findUserByEmail(email);
-  if (!existingAccount && !acceptedTerms) {
-    return res.status(400).json({
-      success: false,
-      code: 'TERMS_REQUIRED',
-      message: 'Accept the Terms of Service and Privacy Policy to create an account.',
-    });
-  }
-
+  // The code is checked first: answering the terms question before it would tell
+  // a caller which addresses already have an account, because only an unknown
+  // address gets TERMS_REQUIRED back for a code it made up.
   const verification = await db.verifyOtpDetailed(email, otp, MAX_VERIFY_ATTEMPTS);
   if (!verification.valid) {
     verifyAttempts.add(email);
@@ -208,6 +200,18 @@ const handleVerifyEmailOtp = async (req: any, res: Response) => {
   }
 
   verifyAttempts.clear(email);
+
+  const existingAccount = await db.findUserByEmail(email);
+  if (!existingAccount && !acceptedTerms) {
+    // The code was right but the box was not ticked. Issue the same code again
+    // so the client can accept the terms and resubmit it unchanged.
+    await db.createOtp(email, otp, ENV.OTP_EXPIRY_MINUTES);
+    return res.status(400).json({
+      success: false,
+      code: 'TERMS_REQUIRED',
+      message: 'Accept the Terms of Service and Privacy Policy to create an account.',
+    });
+  }
 
   let user = existingAccount;
   let isNewUser = false;

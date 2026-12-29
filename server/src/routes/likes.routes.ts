@@ -5,9 +5,25 @@ import { getAge, isAdult } from '../services/eligibility.js';
 import { getOnboardingProgress } from '../services/onboarding-progress.js';
 import { DEFAULT_RADIUS, distanceKm, freshCoordinates, privateDistanceLabel } from '../services/geo.js';
 import { notifyPush } from '../services/push.service.js';
+import { WindowCounter } from '../lib/rateLimit.js';
 
 const router = Router();
 router.use(authMiddleware);
+
+// A new like notifies its target, and a like that is removed and sent again
+// notifies again, so one account's like traffic needs a ceiling. Likes and
+// unlikes share one budget: 60 actions a minute is far above browsing pace and
+// still bounds how many people one account can ping in an hour.
+const likeActions = new WindowCounter(60_000, 20_000);
+const MAX_LIKE_ACTIONS_PER_MINUTE = 60;
+
+/** Count this call against the account's like budget; true when it is over. */
+function likeLimitExceeded(req: AuthenticatedRequest, res: Response): boolean {
+  if (likeActions.add(req.user!.id).length <= MAX_LIKE_ACTIONS_PER_MINUTE) return false;
+  res.set('Retry-After', '60');
+  res.status(429).json({ success: false, message: 'You are liking too quickly. Try again in a minute.' });
+  return true;
+}
 
 /** A person a like may be sent to: active, visible, finished onboarding, adult. */
 async function reachableUser(userId: string) {
@@ -20,6 +36,7 @@ async function reachableUser(userId: string) {
 router.post('/:userId', async (req: AuthenticatedRequest, res: Response) => {
   const viewer = req.user;
   if (!viewer) return res.status(401).json({ success: false, message: 'Authentication required' });
+  if (likeLimitExceeded(req, res)) return;
 
   const targetId = String(req.params.userId || '').trim();
   if (!targetId || targetId === viewer.id) {
@@ -74,6 +91,7 @@ router.post('/:userId', async (req: AuthenticatedRequest, res: Response) => {
 router.delete('/:userId', async (req: AuthenticatedRequest, res: Response) => {
   const viewer = req.user;
   if (!viewer) return res.status(401).json({ success: false, message: 'Authentication required' });
+  if (likeLimitExceeded(req, res)) return;
   const targetId = String(req.params.userId || '').trim();
   if (!targetId || targetId === viewer.id) {
     return res.status(400).json({ success: false, message: 'Pick someone else.' });
