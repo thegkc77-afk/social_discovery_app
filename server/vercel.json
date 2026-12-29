@@ -13,5 +13,8 @@
       "destination": "/api/index.mjs"
     }
   ],
-  "outputDirectory": "public"
+  "outputDirectory": "public",
+  "regions": [
+    "sin1"
+  ]
 }
