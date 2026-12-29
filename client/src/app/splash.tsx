@@ -102,11 +102,6 @@ export default function SplashScreen() {
           </Pressable>
         </View>
       ) : null}
-      <View style={styles.dots}>
-        <View style={[styles.dot, styles.dotActive]} />
-        <View style={styles.dot} />
-        <View style={styles.dot} />
-      </View>
     </LinearGradient>
   );
 }
@@ -160,20 +155,5 @@ const styles = StyleSheet.create({
     marginTop: 14,
     textAlign: 'center',
     maxWidth: '86%',
-  },
-  dots: {
-    position: 'absolute',
-    bottom: 56,
-    flexDirection: 'row',
-    gap: 8,
-  },
-  dot: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
-    backgroundColor: 'rgba(255,255,255,0.45)',
-  },
-  dotActive: {
-    backgroundColor: '#FFFFFF',
   },
 });
