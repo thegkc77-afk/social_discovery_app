@@ -1,19 +1,26 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { View, StyleSheet, FlatList, Platform, TouchableOpacity, Modal, Alert, Pressable, Keyboard } from 'react-native';
+import { View, StyleSheet, FlatList, Platform, TouchableOpacity, Modal, Alert, Pressable, Keyboard, ActivityIndicator } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text, TextInput } from '../../components/ui/AppText';
+import EmojiText, { hasEmoji, emojiLineHeight } from '../../components/ui/EmojiText';
+import { Image as ExpoImage } from 'expo-image';
+import * as ImagePicker from 'expo-image-picker';
+import StickerArt from '../../components/chat/StickerArt';
+import StickerPicker from '../../components/chat/StickerPicker';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Colors, Gradients } from '../../constants/theme';
 import { D, R, T, card, cardShadow } from '../../constants/design';
 import Avatar from '../../components/ui/Avatar';
 import Button from '../../components/ui/Button';
-import { ArrowLeft, Send, MoreVertical } from 'lucide-react-native';
+import { ArrowLeft, Send, MoreVertical, X, Image as ImageIcon, Smile } from 'lucide-react-native';
 import {
   CHAT_POLL_INTERVAL_MS,
   fetchChatHistory,
   fetchChatUpdates,
   sendChatMessage,
+  sendChatImage,
+  sendStickerMessage,
   startConversation,
 } from '../../services/socket';
 import { type Message } from '../../types';
@@ -29,7 +36,8 @@ import { fetchPersonProfile } from '../../services/likes';
 import VerifiedBadge from '../../components/ui/VerifiedBadge';
 import ReportSheet from '../../components/ReportSheet';
 
-import { getUserCache } from '../../utils/storage';
+import { getUserCache, getAccessToken } from '../../utils/storage';
+import { getApiBaseUrl } from '../../config/api';
 import { findDemoChat } from '../../data/demoChats';
 import { safeBack, useSafeHardwareBack } from '../../utils/navigation';
 import { useKeyboardHeight } from '../../hooks/use-keyboard-height';
@@ -84,6 +92,19 @@ function ChatConversation({ routeId, initialMatchId, activeTopic }: {
   const [recipient, setRecipient] = useState<{ id: string; name: string; avatar?: string; verified?: boolean } | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [inputVal, setInputVal] = useState('');
+  // The message being replied to, shown above the composer until it is sent or
+  // cancelled, and the message the long-press menu is open for.
+  const [replyTarget, setReplyTarget] = useState<Message | null>(null);
+  const [messageMenu, setMessageMenu] = useState<Message | null>(null);
+  const [stickerOpen, setStickerOpen] = useState(false);
+  const [viewerUri, setViewerUri] = useState<string | null>(null);
+  const [attachBusy, setAttachBusy] = useState(false);
+  // A chat picture is private, so its request carries the same token as the
+  // rest of the conversation.
+  const [mediaHeaders, setMediaHeaders] = useState<Record<string, string>>({});
+  useEffect(() => {
+    getAccessToken().then((token) => { if (token) setMediaHeaders({ Authorization: `Bearer ${token}` }); });
+  }, []);
   const [chatError, setChatError] = useState('');
   const cursorRef = useRef(0);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -117,6 +138,16 @@ function ChatConversation({ routeId, initialMatchId, activeTopic }: {
       createdAt: message.createdAt,
       clientMessageId: message.clientMessageId,
       delivery: sentByMe ? (message.deliveredAt ? 'delivered' : 'sent') : undefined,
+      replyTo: message.replyTo
+        ? {
+            id: message.replyTo.id,
+            sender: message.replyTo.senderId === me.current ? 'me' : 'them',
+            text: message.replyTo.content,
+          }
+        : undefined,
+      kind: message.kind === 'image' || message.kind === 'sticker' ? message.kind : 'text',
+      stickerId: message.stickerId,
+      imageUri: message.mediaUrl ? `${getApiBaseUrl()}${message.mediaUrl}` : undefined,
     });
   }, [mergeMessage]);
   useEffect(() => {
@@ -238,7 +269,7 @@ function ChatConversation({ routeId, initialMatchId, activeTopic }: {
           if (!peer.current) throw new Error('Pick someone to chat with first.');
           activeMatch.current = await startConversation(peer.current);
         }
-        const stored = await sendChatMessage(activeMatch.current, item.text, key);
+        const stored = await sendChatMessage(activeMatch.current, item.text, key, item.replyTo?.id);
         if (!mounted.current || generation.current !== activeGeneration) return;
         if (typeof stored.seq === 'number' && stored.seq > cursorRef.current) cursorRef.current = stored.seq;
         showMessage(stored);
@@ -257,9 +288,78 @@ function ChatConversation({ routeId, initialMatchId, activeTopic }: {
     if (!text.trim() || !peer.current) return;
     const id = 'msg-' + Date.now() + '-' + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
     const now = new Date().toISOString();
+    const quoted = replyTarget;
     setInputVal('');
-    const item: Message = { id, clientMessageId: id, sender: 'me', text: text.trim(), createdAt: now, time: timeLabel(now) };
+    setReplyTarget(null);
+    const item: Message = {
+      id, clientMessageId: id, sender: 'me', text: text.trim(), createdAt: now, time: timeLabel(now),
+      ...(quoted ? { replyTo: { id: quoted.id, sender: quoted.sender, text: quoted.text } } : {}),
+    };
     if (DEMO_MODE || isDemoChat) mergeMessage(item); else send(item);
+  };
+
+  const sendSticker = async (stickerId: string) => {
+    setStickerOpen(false);
+    if (!peer.current) return;
+    const id = 'stk-' + Date.now() + '-' + Math.random().toString(36).slice(2);
+    const now = new Date().toISOString();
+    mergeMessage({
+      id, clientMessageId: id, sender: 'me', text: 'Sticker', createdAt: now, time: timeLabel(now),
+      kind: 'sticker', stickerId, delivery: 'pending',
+    });
+    try {
+      if (!activeMatch.current) activeMatch.current = await startConversation(peer.current);
+      const stored = await sendStickerMessage(activeMatch.current, stickerId, id);
+      if (typeof stored.seq === 'number' && stored.seq > cursorRef.current) cursorRef.current = stored.seq;
+      showMessage(stored);
+    } catch (error) {
+      setMessages((items) => items.map((other) => (other.id === id ? { ...other, delivery: 'failed' } : other)));
+      setChatError(error instanceof Error ? error.message : 'Could not send that sticker.');
+    }
+  };
+
+  const pickAndSendImage = async () => {
+    if (attachBusy || !peer.current) return;
+    setChatError('');
+    try {
+      if (Platform.OS !== 'web') {
+        const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+        if (!permission.granted) { setChatError('Allow photo access to send a picture.'); return; }
+      }
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        quality: 0.85,
+        allowsMultipleSelection: false,
+      });
+      if (result.canceled || !result.assets[0]) return;
+      const asset = result.assets[0];
+      setAttachBusy(true);
+      const id = 'img-' + Date.now() + '-' + Math.random().toString(36).slice(2);
+      const now = new Date().toISOString();
+      mergeMessage({
+        id, clientMessageId: id, sender: 'me', text: 'Photo', createdAt: now, time: timeLabel(now),
+        kind: 'image', imageUri: asset.uri, delivery: 'pending',
+      });
+      if (!activeMatch.current) activeMatch.current = await startConversation(peer.current);
+      const stored = await sendChatImage(activeMatch.current, {
+        uri: asset.uri,
+        name: asset.fileName || `photo-${Date.now()}.jpg`,
+        type: asset.mimeType || 'image/jpeg',
+      });
+      if (typeof stored.seq === 'number' && stored.seq > cursorRef.current) cursorRef.current = stored.seq;
+      showMessage(stored);
+    } catch (error) {
+      setChatError(error instanceof Error ? error.message : 'Could not send that picture.');
+    } finally {
+      setAttachBusy(false);
+    }
+  };
+
+  /** Jump to the message a reply quotes, when it is still in this thread. */
+  const jumpToMessage = (messageId: string) => {
+    const index = messages.findIndex((entry) => entry.id === messageId);
+    if (index < 0) return;
+    flatListRef.current?.scrollToIndex({ index, animated: true, viewPosition: 0.4 });
   };
 
   const confirmAction = (action: 'block' | 'end') => {
@@ -280,22 +380,72 @@ function ChatConversation({ routeId, initialMatchId, activeTopic }: {
   const renderMessageBubble = ({ item }: { item: Message }) => {
     const isMe = item.sender === 'me';
     
+    if (item.kind === 'sticker') {
+      return (
+        <View style={[styles.stickerRow, isMe ? styles.myBubbleWrapper : styles.theirBubbleWrapper]}>
+          <Pressable onLongPress={() => setMessageMenu(item)} delayLongPress={400}>
+            <StickerArt id={item.stickerId || 'heart-sparkle'} size={124} />
+          </Pressable>
+          <Text style={[styles.timeText, isMe ? styles.myTimeText : styles.theirTimeText]}>
+            {item.time}{isMe && item.delivery ? ' · ' + item.delivery : ''}
+          </Text>
+        </View>
+      );
+    }
+
     return (
       <View style={[styles.bubbleWrapper, isMe ? styles.myBubbleWrapper : styles.theirBubbleWrapper]}>
         <Pressable
-          onLongPress={() => {
-            if (isMe || !peer.current) return;
-            setReportTarget({ userId: peer.current, name: recipient?.name, messageId: item.id, preview: item.text });
-          }}
+          onLongPress={() => setMessageMenu(item)}
           delayLongPress={400}
           style={[
             styles.bubble,
             isMe ? styles.myBubble : styles.theirBubble,
+            item.kind === 'image' ? styles.imageBubble : null,
           ]}
         >
-          <Text style={[styles.bubbleText, isMe ? styles.myBubbleText : styles.theirBubbleText]}>
-            {item.text}
-          </Text>
+          {item.replyTo ? (
+            <Pressable
+              onPress={() => jumpToMessage(item.replyTo!.id)}
+              style={[styles.quoteBlock, isMe ? styles.myQuoteBlock : styles.theirQuoteBlock]}
+              accessibilityRole="button"
+              accessibilityLabel={`Replying to ${item.replyTo.sender === 'me' ? 'your message' : 'their message'}: ${item.replyTo.text}`}
+            >
+              <View style={[styles.quoteBar, isMe ? styles.myQuoteBar : styles.theirQuoteBar]} />
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.quoteName, isMe ? styles.myQuoteName : styles.theirQuoteName]} numberOfLines={1}>
+                  {item.replyTo.sender === 'me' ? 'You' : (recipient?.name || 'Them')}
+                </Text>
+                <EmojiText
+                  numberOfLines={2}
+                  style={[styles.quoteText, isMe ? styles.myQuoteText : styles.theirQuoteText]}
+                >
+                  {item.replyTo.text}
+                </EmojiText>
+              </View>
+            </Pressable>
+          ) : null}
+          {item.kind === 'image' && item.imageUri ? (
+            <Pressable onPress={() => setViewerUri(item.imageUri || null)} accessibilityRole="imagebutton" accessibilityLabel="Open picture">
+              <ExpoImage
+                source={{ uri: item.imageUri, headers: mediaHeaders }}
+                style={styles.messageImage}
+                contentFit="cover"
+                autoplay
+                transition={120}
+              />
+            </Pressable>
+          ) : (
+            <EmojiText
+              style={[
+                styles.bubbleText,
+                isMe ? styles.myBubbleText : styles.theirBubbleText,
+                hasEmoji(item.text) ? { lineHeight: emojiLineHeight(styles.bubbleText.fontSize) } : null,
+              ]}
+            >
+              {item.text}
+            </EmojiText>
+          )}
         </Pressable>
         <Text style={[styles.timeText, isMe ? styles.myTimeText : styles.theirTimeText]}>
           {item.time}{isMe && item.delivery ? ' · ' + item.delivery : ''}
@@ -352,6 +502,11 @@ function ChatConversation({ routeId, initialMatchId, activeTopic }: {
           style={styles.messageList}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+          // A quote can point at a message that is far up the thread and not
+          // laid out yet; without this the jump would throw instead of landing.
+          onScrollToIndexFailed={({ index }) => {
+            flatListRef.current?.scrollToOffset({ offset: index * 68, animated: true });
+          }}
         />
 
         {/* Icebreaker suggest system */}
@@ -372,13 +527,52 @@ function ChatConversation({ routeId, initialMatchId, activeTopic }: {
 
         {/* Input area */}
         <View style={[styles.inputArea, { paddingBottom: composerBottomPad }]}>
+          {replyTarget ? (
+            <View style={styles.replyStrip}>
+              <View style={styles.replyStripBar} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.replyStripName} numberOfLines={1}>
+                  {replyTarget.sender === 'me' ? 'Replying to yourself' : `Replying to ${recipient?.name || 'them'}`}
+                </Text>
+                <EmojiText numberOfLines={1} style={styles.replyStripText}>{replyTarget.text}</EmojiText>
+              </View>
+              <TouchableOpacity
+                onPress={() => setReplyTarget(null)}
+                accessibilityRole="button"
+                accessibilityLabel="Cancel reply"
+                style={styles.replyStripClose}
+              >
+                <X size={16} color={D.ink2} strokeWidth={2.4} />
+              </TouchableOpacity>
+            </View>
+          ) : null}
+          <View style={styles.composerTools}>
+            <TouchableOpacity
+              onPress={() => { void pickAndSendImage(); }}
+              disabled={attachBusy}
+              accessibilityRole="button"
+              accessibilityLabel="Send a picture"
+              style={styles.toolBtn}
+            >
+              {attachBusy ? <ActivityIndicator size="small" color={D.pink600} /> : <ImageIcon size={20} color={D.pink600} />}
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => setStickerOpen(true)}
+              accessibilityRole="button"
+              accessibilityLabel="Send a sticker"
+              style={styles.toolBtn}
+            >
+              <Smile size={20} color={D.pink600} />
+            </TouchableOpacity>
+          </View>
+
           <View style={styles.textInputWrapper}>
             <TextInput
               placeholder="Type a message..."
               placeholderTextColor={Colors.textMuted}
               value={inputVal}
               onChangeText={setInputVal}
-              style={styles.chatInput}
+              style={[styles.chatInput, { includeFontPadding: true }]}
               maxLength={2000}
               multiline
               onFocus={refreshKeyboardInset}
@@ -407,6 +601,52 @@ function ChatConversation({ routeId, initialMatchId, activeTopic }: {
           </TouchableOpacity>
         </View>
       </View>
+
+      <StickerPicker
+        visible={stickerOpen}
+        onClose={() => setStickerOpen(false)}
+        onPick={(id) => { void sendSticker(id); }}
+      />
+
+      <Modal visible={!!viewerUri} transparent animationType="fade" onRequestClose={() => setViewerUri(null)}>
+        <Pressable style={styles.viewerOverlay} onPress={() => setViewerUri(null)}>
+          {viewerUri ? (
+            <ExpoImage
+              source={{ uri: viewerUri, headers: mediaHeaders }}
+              style={styles.viewerImage}
+              contentFit="contain"
+              autoplay
+            />
+          ) : null}
+        </Pressable>
+      </Modal>
+
+      <Modal transparent animationType="fade" visible={!!messageMenu} onRequestClose={() => setMessageMenu(null)}>
+        <Pressable style={styles.modalOverlay} onPress={() => setMessageMenu(null)}>
+          <View style={styles.modalCard}>
+            <Button
+              title="Reply"
+              onPress={() => {
+                const target = messageMenu;
+                setMessageMenu(null);
+                if (target) setReplyTarget(target);
+              }}
+            />
+            {messageMenu && messageMenu.sender === 'them' ? (
+              <Button
+                title="Report this message"
+                onPress={() => {
+                  const target = messageMenu;
+                  setMessageMenu(null);
+                  if (!peer.current || !target) return;
+                  setReportTarget({ userId: peer.current, name: recipient?.name, messageId: target.id, preview: target.text });
+                }}
+              />
+            ) : null}
+            <Button title="Cancel" onPress={() => setMessageMenu(null)} />
+          </View>
+        </Pressable>
+      </Modal>
 
       <Modal transparent animationType="fade" visible={menuVisible} onRequestClose={() => setMenuVisible(false)}>
         <View style={styles.modalOverlay}>
@@ -461,16 +701,65 @@ const styles = StyleSheet.create({
   messageList: { flex: 1 },
   listContent: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 12, gap: 10 },
   bubbleWrapper: { maxWidth: '82%' },
+  stickerRow: { paddingVertical: 4 },
+  composerTools: { flexDirection: 'row', alignItems: 'center', paddingLeft: 6, gap: 2 },
+  toolBtn: { width: 34, height: 40, alignItems: 'center', justifyContent: 'center' },
+  imageBubble: { padding: 3, overflow: 'hidden' },
+  messageImage: { width: 208, height: 208, borderRadius: R.md, backgroundColor: D.bg },
+  viewerOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.92)', alignItems: 'center', justifyContent: 'center' },
+  viewerImage: { width: '100%', height: '80%' },
   myBubbleWrapper: { alignSelf: 'flex-end', alignItems: 'flex-end' },
   theirBubbleWrapper: { alignSelf: 'flex-start', alignItems: 'flex-start' },
   bubble: { paddingHorizontal: 14, paddingVertical: 10, borderRadius: R.lg, overflow: 'hidden' },
-  myBubble: { backgroundColor: D.pink, borderBottomRightRadius: 5 },
+  // The sent bubble used to be a saturated pink block with white text, which
+  // swallowed both the words and the emoji. It is a soft pink card now with the
+  // same dark ink as the incoming side; the side is told apart by the tint, the
+  // corner and the alignment, not by fighting the text.
+  myBubble: {
+    backgroundColor: D.pink50,
+    borderBottomRightRadius: 5,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(232,64,127,0.28)',
+  },
   theirBubble: {
     backgroundColor: D.surface, borderBottomLeftRadius: 5,
     borderWidth: StyleSheet.hairlineWidth, borderColor: D.line,
   },
   bubbleText: { fontSize: 14.5, lineHeight: 20 },
-  myBubbleText: { color: '#FFFFFF' },
+  quoteBlock: {
+    flexDirection: 'row',
+    borderRadius: 10,
+    paddingVertical: 6,
+    paddingRight: 8,
+    marginBottom: 6,
+    overflow: 'hidden',
+  },
+  myQuoteBlock: { backgroundColor: 'rgba(232,64,127,0.09)' },
+  theirQuoteBlock: { backgroundColor: 'rgba(232,64,127,0.08)' },
+  quoteBar: { width: 3, borderRadius: 2, marginRight: 8 },
+  myQuoteBar: { backgroundColor: D.pink },
+  theirQuoteBar: { backgroundColor: D.pink },
+  quoteName: { fontSize: 11.5, fontWeight: '800', marginBottom: 1 },
+  myQuoteName: { color: D.pink600 },
+  theirQuoteName: { color: D.pink600 },
+  quoteText: { fontSize: 12.5, lineHeight: 17 },
+  myQuoteText: { color: D.ink2 },
+  theirQuoteText: { color: D.ink2 },
+  replyStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginHorizontal: 12,
+    marginBottom: 6,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    borderRadius: 12,
+    backgroundColor: D.pink50 ?? '#FFF0F5',
+  },
+  replyStripBar: { width: 3, borderRadius: 2, marginRight: 9, alignSelf: 'stretch', backgroundColor: D.pink },
+  replyStripName: { fontSize: 11.5, fontWeight: '800', color: D.pink600, marginBottom: 1 },
+  replyStripText: { fontSize: 12.5, lineHeight: 17, color: D.ink2 },
+  replyStripClose: { padding: 6, marginLeft: 4 },
+  myBubbleText: { color: D.ink },
   theirBubbleText: { color: D.ink },
   timeText: { fontSize: 10.5, lineHeight: 14, color: D.muted2, marginTop: 4, marginHorizontal: 2 },
   myTimeText: { textAlign: 'right' },

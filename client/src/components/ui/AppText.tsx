@@ -52,8 +52,28 @@ function playfairFor(weight: number): string {
 
 function withFont(style: any): TextStyle {
   const flat = (StyleSheet.flatten(style) || {}) as TextStyle;
-  // Already resolved, or a face this helper does not own.
-  if (typeof flat.fontFamily === 'string' && (MANROPE.test(flat.fontFamily) || PLAYFAIR.test(flat.fontFamily))) return flat;
+  // Already resolved, or a face this helper does not own. A style that names a
+  // bundled face by hand still gets its weight dropped: the weight is already
+  // in the face name, and an explicit fontWeight next to a custom fontFamily
+  // makes Android synthesise a bold, which draws as a smudged, outlined copy of
+  // every glyph. That is the outlined text that kept appearing on small labels.
+  if (typeof flat.fontFamily === 'string' && (MANROPE.test(flat.fontFamily) || PLAYFAIR.test(flat.fontFamily))) {
+    const next: TextStyle = { ...flat };
+    delete next.fontWeight;
+    delete next.fontStyle;
+    return next;
+  }
+  // An explicit request for the platform font. Emoji are drawn by the system's
+  // own colour font, and a bundled custom face does not carry those glyphs, so
+  // emoji runs are rendered with this instead of Manrope.
+  if (flat.fontFamily === 'System') {
+    const next: TextStyle = { ...flat };
+    delete (next as any).fontFamily;
+    delete next.fontWeight;
+    delete next.fontStyle;
+    next.includeFontPadding = true;
+    return next;
+  }
 
   const rawWeight = String(flat.fontWeight ?? '400');
   const weight = rawWeight === 'bold' ? 700 : rawWeight === 'normal' ? 400 : parseInt(rawWeight, 10) || 400;
@@ -67,7 +87,7 @@ function withFont(style: any): TextStyle {
   delete next.fontStyle;
   // Android pads text vertically, which clips button labels; keep sizes whole
   // so glyphs do not blur from fractional rendering.
-  if (Platform.OS === 'android') next.includeFontPadding = false;
+  if (Platform.OS === 'android' && flat.includeFontPadding === undefined) next.includeFontPadding = false;
   if (typeof flat.fontSize === 'number') next.fontSize = Math.round(flat.fontSize * FONT_SCALE);
   if (typeof flat.lineHeight === 'number') next.lineHeight = Math.round(flat.lineHeight * FONT_SCALE);
   return next;

@@ -146,15 +146,20 @@ export default function ProfileScreen() {
   const bio = currentUser?.bio || 'Living life with good vibes ✨';
   // One list, whatever screen it was edited on: the onboarding interests, the
   // hobbies and the gaming interests are all "vibes" on this profile.
+  const intentList = currentUser?.connectionIntents && currentUser.connectionIntents.length > 0
+    ? currentUser.connectionIntents
+    : [currentUser?.intent || 'Dating'];
+  // One label, one place: a vibe already listed under Looking For ("Gaming
+  // Partner" next to "Gaming", "Foodie" next to "Food & Drink") is dropped here
+  // instead of being shown twice.
+  const lookingFor = new Set(intentList.map((value) => value.trim().toLowerCase()));
   const vibeList = [...new Set(
     [...(currentUser?.vibes || []), ...tags.hobbies, ...tags.gaming]
       .map((value) => value.trim())
       .filter(Boolean),
-  )];
+  )].filter((value) => !lookingFor.has(value.toLowerCase()));
   const vibes = vibeList.length > 0 ? vibeList : ['Gaming', 'Music'];
-  const intents = currentUser?.connectionIntents && currentUser.connectionIntents.length > 0
-    ? currentUser.connectionIntents
-    : [currentUser?.intent || 'Dating'];
+  const intents = intentList;
   const isVerified = Boolean(currentUser?.profileVerified || currentUser?.verificationStatus === 'verified');
 
   return (

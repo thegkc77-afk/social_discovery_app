@@ -1,4 +1,6 @@
-import { Router, Response } from 'express';
+import { Router, Request, Response } from 'express';
+import multer from 'multer';
+import sharp from 'sharp';
 import { db } from '../db/store.js';
 import { notifyUser } from '../socket/index.js';
 import { authMiddleware, AuthenticatedRequest } from '../middleware/auth.js';
@@ -6,6 +8,24 @@ import { notifyPush } from '../services/push.service.js';
 import { WindowCounter } from '../lib/rateLimit.js';
 
 const router = Router();
+
+// A sticker is a bundled drawing, so a message only carries its id.
+const STICKER_ID = /^[a-z0-9-]{2,40}$/;
+
+// Chat pictures: 8 MB in, re-encoded down before it is stored, and the stored
+// row is capped so one picture cannot bloat the table.
+const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
+const MAX_STORED_BYTES = 2 * 1024 * 1024;
+const receiveImage = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: MAX_UPLOAD_BYTES, files: 1, fields: 2, fieldSize: 4_096, parts: 4, headerPairs: 20 },
+}).single('image');
+
+function receiveOneImage(req: Request, res: Response) {
+  return new Promise<void>((resolve, reject) =>
+    receiveImage(req, res, (err: unknown) => (err ? reject(err) : resolve()))
+  );
+}
 
 // HTTP sending needs its own ceiling: a socket connection was implicitly one
 // client, an HTTP endpoint is not. 40 messages a minute per account is far
@@ -49,9 +69,10 @@ router.get('/', async (req: AuthenticatedRequest, res: Response) => {
         : m.topic === 'Mutual like'
           ? 'You matched. Say hello!'
           : `Connected via Talk Now (${m.topic})`,
-      lastMessageTime: lastMsg
-        ? new Date(lastMsg.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-        : 'Just now',
+      // The raw timestamp, not a formatted clock string: the list shows
+      // "2 min ago" for recent chats, and a formatted time cannot be parsed
+      // back into a date (it was rendering as "Invalid Date").
+      lastMessageTime: lastMsg ? lastMsg.createdAt : m.createdAt,
       updatedAt: lastMsg ? lastMsg.createdAt : m.createdAt,
     });
   }
@@ -148,13 +169,33 @@ router.post('/:id/messages', async (req: AuthenticatedRequest, res: Response) =>
     return res.status(429).json({ success: false, message: 'You are sending messages too quickly. Try again in a minute.' });
   }
 
-  const { content, clientMessageId } = (req.body ?? {}) as { content?: unknown; clientMessageId?: unknown };
-  if (typeof content !== 'string' || !content.trim() || content.length > 2000) {
+  const { content, clientMessageId, replyToId, stickerId } = (req.body ?? {}) as {
+    content?: unknown; clientMessageId?: unknown; replyToId?: unknown; stickerId?: unknown;
+  };
+  const sticker = typeof stickerId === 'string' && STICKER_ID.test(stickerId) ? stickerId : null;
+  if (sticker === null && (typeof content !== 'string' || !content.trim() || content.length > 2000)) {
     return res.status(400).json({ success: false, message: 'Enter a message of up to 2,000 characters.' });
+  }
+  if (stickerId !== undefined && sticker === null) {
+    return res.status(400).json({ success: false, message: 'That sticker is not one of ours.' });
   }
   if (clientMessageId !== undefined &&
       (typeof clientMessageId !== 'string' || !/^[a-zA-Z0-9_-]{8,100}$/.test(clientMessageId))) {
     return res.status(400).json({ success: false, message: 'Invalid client message reference.' });
+  }
+
+  // A reply may only quote a message from this same conversation, so a crafted
+  // id cannot pull text out of someone else's chat.
+  let replyTarget: string | null = null;
+  if (replyToId !== undefined && replyToId !== null && replyToId !== '') {
+    if (typeof replyToId !== 'string') {
+      return res.status(400).json({ success: false, message: 'Invalid reply reference.' });
+    }
+    const quoted = await db.findMessageById(replyToId.trim());
+    if (!quoted || quoted.matchId !== matchId) {
+      return res.status(400).json({ success: false, message: 'That message is not part of this chat.' });
+    }
+    replyTarget = quoted.id;
   }
 
   // Only a message this call actually stored notifies: a retried send returns
@@ -163,8 +204,11 @@ router.post('/:id/messages', async (req: AuthenticatedRequest, res: Response) =>
   const message = await db.createMessage(
     matchId,
     req.user.id,
-    content.trim(),
-    typeof clientMessageId === 'string' ? clientMessageId : undefined
+    sticker ? 'Sticker' : (content as string).trim(),
+    typeof clientMessageId === 'string' ? clientMessageId : undefined,
+    replyTarget,
+    sticker ? 'sticker' : 'text',
+    sticker
   );
   const after = await db.countMessages(matchId);
 
@@ -173,12 +217,103 @@ router.post('/:id/messages', async (req: AuthenticatedRequest, res: Response) =>
     const senderName = req.user.name?.trim() || 'Someone nearby';
     notifyPush(peerId, isFirstMessage ? 'newMatches' : 'newMessages', {
       title: isFirstMessage ? 'New match on VibeMatch' : senderName,
-      body: isFirstMessage ? `${senderName} started a chat with you` : content.trim().slice(0, 140),
+      body: isFirstMessage ? `${senderName} started a chat with you` : message.content.slice(0, 140),
       data: { type: 'chat', matchId },
     });
   }
 
   return res.status(201).json({ success: true, data: message });
+});
+
+/**
+ * A picture in the conversation. The upload is re-encoded before it is stored:
+ * a photo becomes a 1280px JPEG, an animated GIF stays animated at 480px, so a
+ * message row holds a small, predictable amount of data.
+ */
+router.post('/:id/messages/media', async (req: AuthenticatedRequest, res: Response) => {
+  if (!req.user) return res.status(401).json({ success: false, message: 'Authentication required' });
+  const matchId = req.params.id as string;
+  const peerId = await requirePeer(req, res);
+  if (!peerId) return;
+  if (!req.is('multipart/form-data')) {
+    return res.status(415).json({ success: false, message: 'Send the picture as a multipart upload.' });
+  }
+  const recent = sends.add(req.user.id);
+  if (recent.length > MAX_SENDS_PER_MINUTE) {
+    res.set('Retry-After', '60');
+    return res.status(429).json({ success: false, message: 'You are sending too quickly. Try again in a minute.' });
+  }
+
+  try {
+    await receiveOneImage(req, res);
+  } catch (error) {
+    if (res.headersSent) return;
+    const tooLarge = error instanceof multer.MulterError && error.code === 'LIMIT_FILE_SIZE';
+    return res.status(tooLarge ? 413 : 400).json({
+      success: false,
+      message: tooLarge ? 'That picture is over 8 MB. Pick a smaller one.' : 'The picture upload was not valid.',
+    });
+  }
+  const file = (req as Request & { file?: { buffer: Buffer; mimetype: string } }).file;
+  if (!file?.buffer?.length) {
+    return res.status(400).json({ success: false, message: 'No picture was uploaded.' });
+  }
+
+  let mimeType = 'image/jpeg';
+  let stored: Buffer;
+  try {
+    const animated = file.mimetype === 'image/gif';
+    const pipeline = sharp(file.buffer, { animated, failOn: 'error' });
+    const meta = await pipeline.metadata();
+    if (!meta.width || !meta.height) throw new Error('no dimensions');
+    stored = animated
+      ? await pipeline.resize(480, 480, { fit: 'inside', withoutEnlargement: true }).gif().toBuffer()
+      : await pipeline.autoOrient().resize(1280, 1280, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 82 }).toBuffer();
+    mimeType = animated ? 'image/gif' : 'image/jpeg';
+  } catch {
+    return res.status(400).json({ success: false, message: 'That file is not a picture we can read.' });
+  }
+  if (!stored.length || stored.length > MAX_STORED_BYTES) {
+    return res.status(413).json({ success: false, message: 'That picture is still too large after shrinking. Try another.' });
+  }
+
+  const before = await db.countMessages(matchId);
+  const message = await db.createMessage(
+    matchId,
+    req.user.id,
+    'Photo',
+    undefined,
+    null,
+    'image'
+  );
+  await db.saveMessageMedia(message.id, mimeType, stored);
+  const after = await db.countMessages(matchId);
+  if (after > before) {
+    const senderName = req.user.name?.trim() || 'Someone nearby';
+    notifyPush(peerId, before === 0 ? 'newMatches' : 'newMessages', {
+      title: before === 0 ? 'New match on VibeMatch' : senderName,
+      body: before === 0 ? `${senderName} started a chat with you` : `${senderName} sent a photo`,
+      data: { type: 'chat', matchId },
+    });
+  }
+  return res.status(201).json({ success: true, data: message });
+});
+
+/** The picture itself, readable only by the two people in the conversation. */
+router.get('/:id/messages/:messageId/media', async (req: AuthenticatedRequest, res: Response) => {
+  if (!req.user) return res.status(401).json({ success: false, message: 'Authentication required' });
+  const matchId = req.params.id as string;
+  if (!(await requirePeer(req, res))) return;
+  const messageId = String(req.params.messageId || '');
+  const message = await db.findMessageById(messageId);
+  if (!message || message.matchId !== matchId) {
+    return res.status(404).json({ success: false, message: 'That picture is not in this chat.' });
+  }
+  const media = await db.readMessageMedia(messageId);
+  if (!media) return res.status(404).json({ success: false, message: 'That picture is not available.' });
+  res.set('Content-Type', media.mimeType);
+  res.set('Cache-Control', 'private, max-age=86400');
+  return res.send(media.bytes);
 });
 
 router.patch('/:id/end', async (req: AuthenticatedRequest, res: Response) => {

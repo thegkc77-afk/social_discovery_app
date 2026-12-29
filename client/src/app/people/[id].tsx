@@ -2,7 +2,7 @@ import React, { useCallback, useState } from 'react';
 import {
   View, StyleSheet, ScrollView, Pressable, ActivityIndicator, Dimensions, Alert, Platform,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '../../components/ui/AppText';
 import { useLocalSearchParams, useRouter, useFocusEffect } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -24,6 +24,9 @@ export default function PersonProfileScreen() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [photoIndex, setPhotoIndex] = useState(0);
+  // The action row is pinned to the bottom, and Android runs edge to edge, so
+  // it has to clear the navigation bar or gesture area itself.
+  const insets = useSafeAreaInsets();
 
   const load = useCallback(async () => {
     if (!userId) { setError('That profile is no longer available.'); setLoading(false); return; }
@@ -48,7 +51,13 @@ export default function PersonProfileScreen() {
       if (result.matched && result.matchId) {
         router.replace({
           pathname: '/match',
-          params: { matchId: result.matchId, userId: profile.id, topic: profile.vibes?.[0] || 'General' },
+          params: {
+            matchId: result.matchId,
+            userId: profile.id,
+            topic: profile.vibes?.[0] || 'General',
+            name: profile.name,
+            avatar: profile.avatar || profile.photos?.[0] || '',
+          },
         });
         return;
       }
@@ -118,8 +127,10 @@ export default function PersonProfileScreen() {
 
             <View style={styles.body}>
               <View style={styles.nameRow}>
-                <Text style={styles.name} numberOfLines={1}>{profile.name}</Text>
-                {profile.age ? <Text style={styles.age}>, {profile.age}</Text> : null}
+                <Text style={styles.name} numberOfLines={1}>
+                  {profile.name}
+                  {profile.age ? <Text style={styles.age}>, {profile.age}</Text> : null}
+                </Text>
                 {profile.verified ? <VerifiedBadge size={18} /> : null}
               </View>
 
@@ -184,7 +195,7 @@ export default function PersonProfileScreen() {
             </View>
           </ScrollView>
 
-          <View style={styles.actions}>
+          <View style={[styles.actions, { paddingBottom: Math.max(insets.bottom, 12) + 8 }]}>
             {profile.matchId ? (
               <Pressable
                 style={[styles.primaryBtn, { backgroundColor: D.pink }]}

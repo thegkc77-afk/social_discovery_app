@@ -31,7 +31,16 @@ export default function RootLayout() {
         router.push(`/chats/${data.matchId}`);
         return;
       }
-      if ((data.type === 'match' || data.type === 'talk-now') && typeof data.matchId === 'string' && data.matchId) {
+      if (data.type === 'match' && typeof data.matchId === 'string' && data.matchId) {
+        // Straight into the conversation with the new match: the point of the
+        // notification is to start talking, not to show a screen about it.
+        router.push({
+          pathname: '/chats/[id]',
+          params: { id: data.userId || '', matchId: data.matchId, topic: data.topic || 'General' },
+        });
+        return;
+      }
+      if (data.type === 'talk-now' && typeof data.matchId === 'string' && data.matchId) {
         router.push({
           pathname: '/match',
           params: { matchId: data.matchId, userId: data.userId || '', topic: data.topic || 'General' },

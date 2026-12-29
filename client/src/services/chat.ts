@@ -51,6 +51,10 @@ export interface ChatMessage {
   createdAt: string;
   clientMessageId?: string;
   deliveredAt?: string;
+  replyTo?: { id: string; senderId: string; content: string } | null;
+  kind?: 'text' | 'image' | 'sticker';
+  stickerId?: string;
+  mediaUrl?: string;
 }
 
 async function chatRequest(method: string, path: string, body?: unknown) {

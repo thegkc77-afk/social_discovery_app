@@ -166,7 +166,15 @@ export default function DiscoverScreen() {
         const sharedTopic = user.vibes && user.vibes.length > 0 ? user.vibes[0] : 'General';
         router.push({
           pathname: '/match',
-          params: { matchId: result.matchId, userId: user.id, topic: sharedTopic },
+          params: {
+            matchId: result.matchId,
+            userId: user.id,
+            topic: sharedTopic,
+            // The match screen shows both people straight away instead of
+            // waiting for a second fetch to fill in the name and photo.
+            name: user.name,
+            avatar: user.avatar || '',
+          },
         });
       }
     } catch (error) {

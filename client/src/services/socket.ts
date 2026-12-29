@@ -88,6 +88,10 @@ export interface HttpChatMessage {
   clientMessageId?: string;
   deliveredAt?: string;
   seq?: number;
+  replyTo?: { id: string; senderId: string; content: string } | null;
+  kind?: 'text' | 'image' | 'sticker';
+  stickerId?: string;
+  mediaUrl?: string;
 }
 
 /** Poll cadence while a chat screen is open. */
@@ -162,15 +166,58 @@ export const fetchChatUpdates = async (matchId: string, afterSeq: number, limit 
 export const sendChatMessage = async (
   matchId: string,
   content: string,
-  clientMessageId: string
+  clientMessageId: string,
+  replyToId?: string
 ): Promise<HttpChatMessage> => {
   const payload = await chatRequest('POST', `/matches/${encodeURIComponent(matchId)}/messages`, {
     content,
     clientMessageId,
+    ...(replyToId ? { replyToId } : {}),
   });
   const stored = payload.data as HttpChatMessage | undefined;
   if (!stored?.id) throw new ChatHttpError('Could not send that message.', 0);
   return stored;
+};
+
+/** Send one of the bundled stickers. */
+export const sendStickerMessage = async (
+  matchId: string,
+  stickerId: string,
+  clientMessageId: string,
+  replyToId?: string
+): Promise<HttpChatMessage> => {
+  const payload = await chatRequest('POST', `/matches/${encodeURIComponent(matchId)}/messages`, {
+    stickerId,
+    clientMessageId,
+    ...(replyToId ? { replyToId } : {}),
+  });
+  const stored = payload.data as HttpChatMessage | undefined;
+  if (!stored?.id) throw new ChatHttpError('Could not send that sticker.', 0);
+  return stored;
+};
+
+/** Send a picture from the phone. The server re-encodes it before storing. */
+export const sendChatImage = async (
+  matchId: string,
+  file: { uri: string; name: string; type: string },
+  replyToId?: string
+): Promise<HttpChatMessage> => {
+  const token = await getAccessToken();
+  if (!token) throw new ChatHttpError('Sign in again to open this conversation.', 401);
+  const form = new FormData();
+  form.append('image', { uri: file.uri, name: file.name, type: file.type } as unknown as Blob);
+  if (replyToId) form.append('replyToId', replyToId);
+  const response = await fetchWithTimeout(
+    `${getApiBaseUrl()}/matches/${encodeURIComponent(matchId)}/messages/media`,
+    { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: form }
+  ).catch(() => {
+    throw new ChatHttpError('Could not reach VibeMatch. Check your connection.', 0);
+  });
+  const payload = (await response.json().catch(() => null)) as ChatPayload | null;
+  if (!response.ok || !payload?.success || !payload.data) {
+    throw new ChatHttpError(payload?.message || 'Could not send that picture.', response.status);
+  }
+  return payload.data as HttpChatMessage;
 };
 
 /** Existing active match with this user, or a new one. */

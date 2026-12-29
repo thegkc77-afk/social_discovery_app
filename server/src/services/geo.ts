@@ -24,8 +24,15 @@ export function distanceKm(a: Coordinates, b: Coordinates): number {
   return 6371.0088 * 2 * Math.asin(Math.sqrt(Math.min(1, Math.max(0, h))));
 }
 
-// Expose buckets, not exact point-to-point distances that can be combined to infer coordinates.
+/**
+ * How far away someone is, rounded to the nearest kilometre: "3 km". The band
+ * form ("Within 10 km") was too coarse to be useful, since a person 3 km away
+ * read as 10. A whole kilometre is still coarse enough that it cannot be
+ * combined with another reading to place someone, and anything under a
+ * kilometre is only ever "Under 1 km".
+ */
 export function privateDistanceLabel(distance: number): string {
-  const band = DISCOVERY_RADII.find((limit) => distance <= limit) ?? DISCOVERY_RADII[DISCOVERY_RADII.length - 1];
-  return `Within ${band} km`;
+  if (!Number.isFinite(distance) || distance < 0) return '';
+  if (distance < 1) return 'Under 1 km';
+  return `${Math.round(distance)} km`;
 }

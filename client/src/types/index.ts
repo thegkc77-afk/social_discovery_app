@@ -6,6 +6,12 @@ export interface Message {
   createdAt?: string;
   clientMessageId?: string;
   delivery?: 'pending' | 'sent' | 'delivered' | 'failed';
+  /** The message this one quotes, if it is a reply. */
+  replyTo?: { id: string; sender: 'me' | 'them'; text: string };
+  kind?: 'text' | 'image' | 'sticker';
+  stickerId?: string;
+  /** Local uri while it uploads, server path once it is stored. */
+  imageUri?: string;
 }
 
 export type VerificationStatus =

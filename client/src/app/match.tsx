@@ -8,6 +8,7 @@ import { Colors, Gradients } from '../constants/theme';
 import Avatar from '../components/ui/Avatar';
 import { Sparkles, ArrowLeft, Heart } from 'lucide-react-native';
 import { findVibeMatch, fetchDiscoveryFeed } from '../services/matching';
+import { fetchPersonProfile } from '../services/likes';
 import { User } from '../data/mockData';
 import { getUserCache } from '../utils/storage';
 import { getLocationName } from '../utils/location';
@@ -15,6 +16,28 @@ import { getLocationName } from '../utils/location';
 import { acknowledgeTalkNowMatch, cancelTalkNowSession, getTalkNowStatus } from '../services/talkNow';
 import { connectSocket, getSocket } from '../services/socket';
 import { safeBack, useSafeHardwareBack } from '../utils/navigation';
+
+type MatchCard = { name: string; age: number | null; photo: string; distance: string };
+
+/** One person on the match screen: photo, name, age, and which side they are. */
+function MatchPerson({ name, age, photo, caption }: { name: string; age: number | null; photo: string; caption: string }) {
+  const initial = (name || '?').trim().charAt(0).toUpperCase() || '?';
+  return (
+    <View style={styles.personColumn}>
+      <View style={styles.personRing}>
+        {photo ? (
+          <Avatar source={photo} size={120} />
+        ) : (
+          <View style={styles.personInitial}>
+            <Text style={styles.personInitialText}>{initial}</Text>
+          </View>
+        )}
+      </View>
+      <Text style={styles.personName} numberOfLines={1}>{name || 'Someone'}{age ? `, ${age}` : ''}</Text>
+      <Text style={styles.personCaption}>{caption}</Text>
+    </View>
+  );
+}
 
 export default function MatchScreen() {
   const router = useRouter();
@@ -27,47 +50,74 @@ export default function MatchScreen() {
   const [currentMatchId, setCurrentMatchId] = useState(matchId);
 
   const [status, setStatus] = useState<'searching' | 'matched' | 'expired'>(matchId ? 'matched' : 'searching');
-  const [myAvatar, setMyAvatar] = useState('');
   const [expiresAt, setExpiresAt] = useState<string>((params.expiresAt as string) || '');
   const [secondsLeft, setSecondsLeft] = useState<number>(0);
 
+  const [matchedUser, setMatchedUser] = useState<User | null>(null);
+  // Both sides of the match, as they are shown on this screen.
+  const [myCard, setMyCard] = useState<MatchCard>({ name: '', age: null, photo: '', distance: '' });
+  const [partnerCard, setPartnerCard] = useState<MatchCard | null>(null);
+
   useEffect(() => {
     getUserCache().then((cached) => {
-      if (cached?.avatar) setMyAvatar(cached.avatar);
-      else if (cached?.profilePhotos && cached.profilePhotos.length > 0) setMyAvatar(cached.profilePhotos[0]);
+      if (!cached) return;
+      setMyCard({
+        name: cached.name || '',
+        age: typeof cached.age === 'number' ? cached.age : null,
+        photo: cached.avatar || (cached.profilePhotos && cached.profilePhotos[0]) || '',
+        distance: '',
+      });
     });
   }, []);
 
-  const [matchedUser, setMatchedUser] = useState<User | null>(null);
-
   useEffect(() => {
-    if (matchId && matchedUserIdParam) {
-      fetchDiscoveryFeed().then((feed) => {
-        const found = feed.find((u) => u.id === matchedUserIdParam);
-        if (found) {
-          setMatchedUser(found);
-        } else {
-          setMatchedUser({
-            id: matchedUserIdParam,
-            name: 'Vibe Match Partner',
-            age: 0,
-            bio: `Matched on ${topic}!`,
-            avatar: '',
-            distance: 'Distance unavailable',
-            location: '',
-            online: true,
-            vibes: [topic],
-            likes: 0,
-            commentsCount: 0,
-            hasLiked: false,
-            verificationStatus: 'unverified',
-            verified: false,
-            messages: [],
-          });
-        }
-      });
+    if (!matchId || !matchedUserIdParam) return;
+    let active = true;
+    const nameParam = (params.name as string) || '';
+    const avatarParam = (params.avatar as string) || '';
+    // The like response only carries the id, so the name and photo come from
+    // the person's own profile. Searching the discovery feed for them missed
+    // the new match and left this screen showing "Vibe Match Partner" over an
+    // empty avatar.
+    if (nameParam || avatarParam) {
+      setPartnerCard({ name: nameParam, age: null, photo: avatarParam, distance: '' });
     }
-  }, [matchId, matchedUserIdParam, topic]);
+    fetchPersonProfile(matchedUserIdParam)
+      .then((person) => {
+        if (!active) return;
+        const photo = (person.photos && person.photos[0]) || person.avatar || avatarParam || '';
+        setPartnerCard({
+          name: person.name || nameParam || 'Your match',
+          age: typeof person.age === 'number' ? person.age : null,
+          photo,
+          distance: person.distance || '',
+        });
+        setMatchedUser({
+          id: person.id,
+          name: person.name || nameParam || 'Your match',
+          age: person.age ?? 0,
+          bio: person.bio || '',
+          avatar: photo,
+          distance: person.distance || '',
+          location: '',
+          online: false,
+          vibes: person.vibes || [],
+          likes: 0,
+          commentsCount: 0,
+          hasLiked: false,
+          verificationStatus: person.verified ? 'verified' : 'unverified',
+          verified: person.verified,
+          messages: [],
+        } as User);
+      })
+      .catch(() => {
+        if (!active) return;
+        // Their profile could not be read: keep the id so the chat still opens.
+        setPartnerCard((current) => current || { name: nameParam, age: null, photo: avatarParam, distance: '' });
+        setMatchedUser((current) => current || ({ id: matchedUserIdParam, name: nameParam, avatar: avatarParam } as User));
+      });
+    return () => { active = false; };
+  }, [matchId, matchedUserIdParam, params.name, params.avatar]);
 
   // Animation values
   const [radarScale1] = useState(() => new Animated.Value(0.5));
@@ -252,6 +302,33 @@ export default function MatchScreen() {
     });
   };
 
+  // A dating match opens the conversation by itself after a short beat. The
+  // celebration is worth a moment, but it must not be the thing standing
+  // between two people and their first message. Only a like-match lands here
+  // with both ids, so Talk Now keeps its own screen: a match there is the
+  // result of a search, not of a like, and it has its own confirm step.
+  const openChatDirectly = Boolean(matchId && matchedUserIdParam);
+  useEffect(() => {
+    if (!openChatDirectly || status !== 'matched') return;
+    const timer = setTimeout(() => handleStartChat(), 1500);
+    return () => clearTimeout(timer);
+    // handleStartChat reads the match from state when it runs, so the effect
+    // only restarts when the screen changes state, not on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openChatDirectly, status]);
+
+  const datingMatch = openChatDirectly;
+  const partnerName = partnerCard?.name || matchedUser?.name || 'your match';
+  // A dating match has no shared-interest data on this screen, so the chips
+  // only appear for the Talk Now flow, which is built around a topic.
+  const sharedInterests = datingMatch
+    ? []
+    : [topic, ...((matchedUser?.vibes || []).filter((v) => v.toLowerCase() !== topic.toLowerCase()))].slice(0, 3);
+  const rawDistance = (partnerCard?.distance || matchedUser?.distance || '').trim();
+  const distanceLabel = rawDistance && /\d/.test(rawDistance)
+    ? rawDistance.replace(/\s*away$/i, '')
+    : '';
+
   return (
     <SafeAreaView style={styles.container} edges={['top','bottom']}>
       {status === 'matched' && (
@@ -329,39 +406,37 @@ export default function MatchScreen() {
         </View>
       ) : (
         <Animated.View style={[styles.matchedContent, { opacity: matchedOpacity, transform: [{ scale: matchedScale }] }]}>
-          <Text style={styles.congratsTitle}>You found a vibe!</Text>
+          <Text style={styles.congratsTitle}>{datingMatch ? "It's a match!" : 'You found a vibe!'}</Text>
           <Text style={styles.congratsSubtitle}>
-            You and {matchedUser?.name || 'your match'} both love {topic.toLowerCase()}
+            {datingMatch
+              ? `${myCard.name || 'You'} and ${partnerName} liked each other`
+              : `You and ${partnerName} both love ${topic.toLowerCase()}`}
           </Text>
 
-          {/* Overlapping avatars with heart */}
-          <View style={styles.avatarsRow}>
-            <View style={[styles.avatarRing, styles.avatarLeft]}>
-              <Avatar source={myAvatar} size={132} />
-            </View>
-            <View style={[styles.avatarRing, styles.avatarRight]}>
-              <Avatar source={matchedUser?.avatar || ''} size={132} />
-            </View>
+          {/* Both people, side by side, with the match mark between them */}
+          <View style={styles.matchRow}>
+            <MatchPerson name={myCard.name || 'You'} age={myCard.age} photo={myCard.photo} caption="You" />
             <View style={styles.heartBadge}>
-              <Heart size={24} color={Colors.pink} fill={Colors.pink} />
+              <Heart size={22} color={Colors.pink} fill={Colors.pink} />
             </View>
+            <MatchPerson name={partnerName} age={partnerCard?.age ?? null} photo={partnerCard?.photo || ''} caption={datingMatch ? 'Match' : 'Partner'} />
           </View>
 
-          {/* Interests Card summary */}
-          <View style={styles.interestCard}>
-            <Text style={styles.interestCardLabel}>SHARED INTERESTS</Text>
-            <View style={styles.chipRow}>
-              {[topic, ...((matchedUser?.vibes || []).filter((v) => v.toLowerCase() !== topic.toLowerCase()))].slice(0, 3).map((v) => (
-                <View key={v} style={styles.chip}>
-                  <Text style={styles.chipText}>{v}</Text>
-                </View>
-              ))}
+          {sharedInterests.length > 0 ? (
+            <View style={styles.interestCard}>
+              <Text style={styles.interestCardLabel}>{datingMatch ? 'YOU BOTH LIKE' : 'SHARED INTERESTS'}</Text>
+              <View style={styles.chipRow}>
+                {sharedInterests.map((v) => (
+                  <View key={v} style={styles.chip}>
+                    <Text style={styles.chipText}>{v}</Text>
+                  </View>
+                ))}
+              </View>
+              {distanceLabel ? <Text style={styles.matchMeta}>{distanceLabel}</Text> : null}
             </View>
-            <Text style={styles.matchMeta}>
-              {matchedUser?.distance ? `${matchedUser.distance} away` : 'Nearby'}
-              {matchedUser?.online ? ' · Online now' : ''}
-            </Text>
-          </View>
+          ) : distanceLabel ? (
+            <Text style={styles.matchMeta}>{distanceLabel}</Text>
+          ) : null}
 
           {/* Action CTAs */}
           <View style={styles.actions}>
@@ -498,13 +573,47 @@ const styles = StyleSheet.create({
   },
   avatarLeft: { left: 0, top: 0 },
   avatarRight: { right: 0, top: 48 },
+  matchRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'center',
+    width: '100%',
+    marginBottom: 24,
+  },
+  personColumn: { alignItems: 'center', width: 130 },
+  personRing: {
+    width: 124,
+    height: 124,
+    borderRadius: 62,
+    borderWidth: 4,
+    borderColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+    backgroundColor: '#FFFFFF',
+  },
+  personInitial: {
+    width: 116,
+    height: 116,
+    borderRadius: 58,
+    backgroundColor: 'rgba(255,255,255,0.34)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  personInitialText: { color: '#FFFFFF', fontSize: 44, fontWeight: '800' },
+  personName: { marginTop: 10, color: '#FFFFFF', fontSize: 15, fontWeight: '700', textAlign: 'center' },
+  personCaption: {
+    marginTop: 2,
+    color: 'rgba(255,255,255,0.82)',
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.8,
+  },
   heartBadge: {
-    position: 'absolute',
-    left: 123,
-    top: 70,
-    width: 48,
-    height: 48,
-    borderRadius: 24,
+    marginTop: 42,
+    width: 46,
+    height: 46,
+    borderRadius: 23,
     backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',

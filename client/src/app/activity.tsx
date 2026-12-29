@@ -69,6 +69,15 @@ export default function ActivityScreen() {
       return;
     }
     if (item.matchId) {
+      // A match belongs in the conversation. Opening the celebration first
+      // meant a second tap before the first message, every single time.
+      if (item.type === 'match') {
+        router.push({
+          pathname: '/chats/[id]',
+          params: { id: item.actorId, matchId: item.matchId, topic: item.topic || 'General' },
+        });
+        return;
+      }
       router.push({
         pathname: '/match',
         params: { matchId: item.matchId, userId: item.actorId, topic: item.topic || 'General' },

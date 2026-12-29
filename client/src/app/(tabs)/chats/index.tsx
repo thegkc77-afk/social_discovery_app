@@ -43,10 +43,24 @@ export default function ChatsIndexScreen() {
     c.otherUser?.name.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
-  const formatTime = (isoString?: string) => {
-    if (!isoString) return '';
-    const date = new Date(isoString);
-    return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  // A chat row shows how long ago the last message landed, and a clock time
+  // only for today. Anything unparseable shows nothing at all rather than the
+  // words "Invalid Date".
+  const formatTime = (value?: string) => {
+    if (!value) return '';
+    const date = new Date(value);
+    const at = date.getTime();
+    if (!Number.isFinite(at)) return '';
+    const minutes = Math.round((Date.now() - at) / 60_000);
+    if (minutes < 1) return 'Just now';
+    if (minutes < 60) return `${minutes} min ago`;
+    const hours = Math.round(minutes / 60);
+    const sameDay = date.toDateString() === new Date().toDateString();
+    if (sameDay) return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    if (hours < 24) return 'Yesterday';
+    const days = Math.round(hours / 24);
+    if (days < 7) return `${days} d ago`;
+    return date.toLocaleDateString();
   };
 
   // Sample conversations stand in only when the account has none of its own,
@@ -93,7 +107,7 @@ export default function ChatsIndexScreen() {
           <View style={styles.chatHeaderRow}>
             <Text style={styles.chatName} numberOfLines={1}>{user?.name || 'VibeMatch User'}</Text>
             <Text style={styles.chatTime}>
-              {formatTime((typeof item.lastMessage === 'object' ? item.lastMessage?.createdAt : item.lastMessageTime) || item.updatedAt)}
+              {formatTime(item.lastMessageTime || item.updatedAt)}
             </Text>
           </View>
           <View style={styles.chatMsgRow}>

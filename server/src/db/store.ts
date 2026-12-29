@@ -112,6 +112,15 @@ export interface Message {
   deliveredAt?: string;
   /** Monotonic per-database cursor used for polling new messages. */
   seq?: number;
+  /** The message this one replies to, if any. */
+  replyToId?: string;
+  /** The quoted message, resolved on read so a reply survives a reload. */
+  replyTo?: { id: string; senderId: string; content: string } | null;
+  /** What the message is: words, a picture, or a sticker. */
+  kind?: 'text' | 'image' | 'sticker';
+  stickerId?: string;
+  /** Present on image messages: the path the picture is served from. */
+  mediaUrl?: string;
 }
 
 export interface FeedPost {
@@ -1229,7 +1238,15 @@ class DatabaseStore {
     return changed > 0;
   }
 
-  public async createMessage(matchId: string, senderId: string, content: string, clientMessageId?: string): Promise<Message> {
+  public async createMessage(
+    matchId: string,
+    senderId: string,
+    content: string,
+    clientMessageId?: string,
+    replyToId?: string | null,
+    kind: 'text' | 'image' | 'sticker' = 'text',
+    stickerId?: string | null
+  ): Promise<Message> {
     if (clientMessageId) {
       const existing = await one<any>(
         'SELECT * FROM messages WHERE match_id = ? AND sender_id = ? AND client_message_id = ?',
@@ -1240,8 +1257,9 @@ class DatabaseStore {
     const id = uuidv4();
     const now = new Date().toISOString();
     const inserted = await one<{ seq: string | number }>(
-      'INSERT INTO messages (id, match_id, sender_id, content, created_at, client_message_id) VALUES (?, ?, ?, ?, ?, ?) RETURNING seq',
-      [id, matchId, senderId, content, now, clientMessageId ?? null]
+      `INSERT INTO messages (id, match_id, sender_id, content, created_at, client_message_id, reply_to_message_id, kind, sticker_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING seq`,
+      [id, matchId, senderId, content, now, clientMessageId ?? null, replyToId ?? null, kind, stickerId ?? null]
     );
 
     // The cursor goes back with the send so the client can poll from here
@@ -1249,12 +1267,19 @@ class DatabaseStore {
     return {
       id, matchId, senderId, content, createdAt: now, clientMessageId,
       seq: inserted ? Number(inserted.seq) : undefined,
+      replyToId: replyToId ?? undefined,
+      kind,
+      stickerId: stickerId ?? undefined,
+      ...(kind === 'image' ? { mediaUrl: `/matches/${matchId}/messages/${id}/media` } : {}),
     };
   }
 
   public async getMessagesForMatch(matchId: string, limit = 50): Promise<Message[]> {
     const rows = await all<any>(
-      'SELECT * FROM messages WHERE match_id = ? ORDER BY created_at DESC, seq DESC LIMIT ?',
+      `SELECT m.*, r.content AS reply_content, r.sender_id AS reply_sender_id
+         FROM messages m
+         LEFT JOIN messages r ON r.id = m.reply_to_message_id
+        WHERE m.match_id = ? ORDER BY m.created_at DESC, m.seq DESC LIMIT ?`,
       [matchId, limit]
     );
     return rows.reverse().map((row) => this.mapMessage(row));
@@ -1270,6 +1295,15 @@ class DatabaseStore {
       clientMessageId: row.client_message_id ?? undefined,
       deliveredAt: row.delivered_at ?? undefined,
       seq: row.seq === undefined || row.seq === null ? undefined : Number(row.seq),
+      replyToId: row.reply_to_message_id ?? undefined,
+      replyTo: row.reply_content === undefined || row.reply_content === null
+        ? null
+        : { id: row.reply_to_message_id, senderId: row.reply_sender_id, content: row.reply_content },
+      kind: (row.kind === 'image' || row.kind === 'sticker' ? row.kind : 'text') as Message['kind'],
+      stickerId: row.sticker_id ?? undefined,
+      ...(row.kind === 'image'
+        ? { mediaUrl: `/matches/${row.match_id}/messages/${row.id}/media` }
+        : {}),
     };
   }
 
@@ -1279,10 +1313,38 @@ class DatabaseStore {
    */
   public async getMessagesAfter(matchId: string, afterSeq: number, limit = 100): Promise<Message[]> {
     const rows = await all<any>(
-      'SELECT * FROM messages WHERE match_id = ? AND seq > ? ORDER BY seq ASC LIMIT ?',
+      `SELECT m.*, r.content AS reply_content, r.sender_id AS reply_sender_id
+         FROM messages m
+         LEFT JOIN messages r ON r.id = m.reply_to_message_id
+        WHERE m.match_id = ? AND m.seq > ? ORDER BY m.seq ASC LIMIT ?`,
       [matchId, Math.max(0, Math.trunc(afterSeq)), limit]
     );
     return rows.map((row) => this.mapMessage(row));
+  }
+
+  /** Stores the bytes of an image message. One picture per message. */
+  public async saveMessageMedia(
+    messageId: string,
+    mimeType: string,
+    bytes: Buffer
+  ): Promise<void> {
+    await run(
+      `INSERT INTO message_attachments (message_id, mime_type, byte_size, bytes, created_at)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(message_id) DO UPDATE SET mime_type = excluded.mime_type,
+         byte_size = excluded.byte_size, bytes = excluded.bytes`,
+      [messageId, mimeType, bytes.length, bytes, new Date().toISOString()]
+    );
+  }
+
+  public async readMessageMedia(
+    messageId: string
+  ): Promise<{ mimeType: string; bytes: Buffer } | undefined> {
+    const row = await one<{ mime_type: string; bytes: Buffer }>(
+      'SELECT mime_type, bytes FROM message_attachments WHERE message_id = ?',
+      [messageId]
+    );
+    return row ? { mimeType: row.mime_type, bytes: Buffer.from(row.bytes) } : undefined;
   }
 
   public async countMessages(matchId: string): Promise<number> {

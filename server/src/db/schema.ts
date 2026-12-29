@@ -151,6 +151,22 @@ CREATE TABLE IF NOT EXISTS messages (
 CREATE UNIQUE INDEX IF NOT EXISTS messages_client_key
   ON messages(match_id, sender_id, client_message_id) WHERE client_message_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS messages_match_idx ON messages(match_id, created_at DESC, seq DESC);
+-- A reply quotes one earlier message of the same chat. Nullable: every message
+-- sent before this existed, and every plain message, has no quote.
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS reply_to_message_id TEXT;
+-- 'text', 'image' or 'sticker'. Older rows are text.
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'text';
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS sticker_id TEXT;
+
+-- Chat pictures live in the database, like profile photos, so a message is one
+-- row plus its bytes: no bucket, no account, nothing to expire.
+CREATE TABLE IF NOT EXISTS message_attachments (
+  message_id TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+  mime_type TEXT NOT NULL,
+  byte_size INTEGER NOT NULL,
+  bytes BYTEA NOT NULL,
+  created_at TEXT NOT NULL
+);
 
 CREATE TABLE IF NOT EXISTS meet_proposals (
   id TEXT PRIMARY KEY,
