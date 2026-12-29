@@ -1,14 +1,17 @@
 /**
  * Sample conversations for the Chats tab.
  *
- * They exist only so a brand-new account does not stare at an empty screen.
- * Nothing here is a user account or a database row: the list shows them only
- * when the signed-in user has no real conversations, they are rendered from
- * this file, and opening one runs entirely on the device.
+ * They exist only so a brand-new account does not stare at an empty screen
+ * during development. Nothing here is a user account or a database row: the
+ * list shows them only when the signed-in user has no real conversations, they
+ * are rendered from this file, and opening one runs entirely on the device, so
+ * anything typed into one is gone when the app restarts.
  *
- * To ship without them, set SHOW_DEMO_CHATS to false. That is the only switch.
+ * That is exactly why they are development-only. A release build has no
+ * `__DEV__`, so this is false there and the Chats tab shows its real empty
+ * state instead of a conversation that cannot survive a restart.
  */
-export const SHOW_DEMO_CHATS = true;
+export const SHOW_DEMO_CHATS = typeof __DEV__ !== 'undefined' && __DEV__;
 
 export type DemoChatMessage = {
   sender: 'me' | 'them';

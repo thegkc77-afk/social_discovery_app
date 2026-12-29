@@ -158,10 +158,13 @@ export default function ChatsIndexScreen() {
           <View style={styles.emptyIconCircle}>
             <MessageSquare size={36} color={Colors.pink} />
           </View>
-          <Text style={styles.emptyTitle}>No active chats</Text>
+          <Text style={styles.emptyTitle}>No conversations yet</Text>
           <Text style={styles.emptyDescription}>
-            Start a &quot;Talk Now&quot; session or match on Discovery to start talking.
+            Like someone in Explore, and the chat opens here as soon as they like you back.
           </Text>
+          <Pressable onPress={() => router.push('/explore')} style={styles.emptyAction} accessibilityRole="button">
+            <Text style={styles.emptyActionText}>Go to Explore</Text>
+          </Pressable>
         </View>
       )}
 
@@ -302,6 +305,11 @@ const styles = StyleSheet.create({
     color: Colors.text,
     marginBottom: 8,
   },
+  emptyAction: {
+    marginTop: 18, paddingHorizontal: 22, paddingVertical: 12, borderRadius: 999,
+    backgroundColor: Colors.pink,
+  },
+  emptyActionText: { color: '#FFFFFF', fontWeight: '700', fontSize: 14.5 },
   emptyDescription: {
     fontSize: 14,
     color: Colors.textSecondary,
