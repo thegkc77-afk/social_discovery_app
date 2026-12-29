@@ -18,8 +18,6 @@ import { sendEmailOTP, verifyEmailOTP, signInWithGoogle, AuthApiError } from '..
 import { setOnboardingCompleted } from '../../utils/storage';
 import { registerPushToken } from '../../services/notifications';
 import { onboardingRoute } from '../../utils/onboarding-route';
-import { FACE_CHECK_ON_EVERY_SIGN_IN } from '../../config/faceCheck';
-import { hasPassedFaceCheck } from '../../services/faceReference';
 import { useOnboarding } from '../../context/OnboardingContext';
 
 const RESEND_SECONDS = 60;
@@ -101,18 +99,9 @@ export default function EmailOnboardingScreen() {
     setNotice(null);
   }, [secondsLeft]);
 
-  // Every fresh sign-in runs the on-device face check before the app opens.
-  // The check no longer waits for an enrolment to already exist on the phone:
-  // the screen builds the reference from the profile photo itself, so a first
-  // login reaches it too. A pass in this session is what stops it repeating.
-  const routeAfterSignIn = async (
-    completed: boolean,
-    next: Parameters<typeof router.replace>[0],
-  ) => {
-    if (FACE_CHECK_ON_EVERY_SIGN_IN && completed && !hasPassedFaceCheck()) {
-      router.replace('/verification' as Parameters<typeof router.replace>[0]);
-      return;
-    }
+  // After a successful sign-in, go straight to the next onboarding step or to
+  // Explore. There is no face check in this version.
+  const routeAfterSignIn = async (next: Parameters<typeof router.replace>[0]) => {
     router.replace(next);
   };
 
@@ -167,7 +156,7 @@ export default function EmailOnboardingScreen() {
       if (res?.user?.email) onboarding.setEmail(res.user.email);
       await setOnboardingCompleted(res.onboarding?.completed === true);
       void registerPushToken();
-      await routeAfterSignIn(res.onboarding?.completed === true, onboardingRoute(res.onboarding));
+      await routeAfterSignIn(onboardingRoute(res.onboarding));
     } catch (e: any) {
       setGoogleNotice(e?.message || 'Google sign-in failed. Try again.');
     } finally {
@@ -223,7 +212,7 @@ export default function EmailOnboardingScreen() {
         onboarding.setEmail(email.trim());
         await setOnboardingCompleted(res.onboarding?.completed === true);
         void registerPushToken();
-        await routeAfterSignIn(res.onboarding?.completed === true, onboardingRoute(res.onboarding));
+        await routeAfterSignIn(onboardingRoute(res.onboarding));
       } else {
         setNotice({ message: 'Invalid verification code. Please try again.', error: true });
       }

@@ -58,10 +58,9 @@ router.put('/preferences', authMiddleware, async (req: AuthenticatedRequest, res
 router.get('/', authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
   if (!req.user) return res.status(401).json({ success: false });
 
-  const fresh = await db.findUserById(req.user.id);
-  if (!fresh) return res.status(404).json({ success: false, message: 'User not found' });
-
-  const { passwordHash, ...safe } = fresh;
+  // authMiddleware hydrated this user for this request already; reading the
+  // same row again only added a second round trip to every profile open.
+  const { passwordHash, ...safe } = req.user;
   return res.json({
     success: true,
     data: safe,
@@ -159,32 +158,6 @@ router.put('/intent', authMiddleware, async (req: AuthenticatedRequest, res: Res
   await db.setUserIntents(req.user.id, [...new Set(normalized.filter((intent): intent is string => Boolean(intent)))]);
   const updated = await db.findUserById(req.user.id);
   return res.json({ success: true, data: updated?.intents || [] });
-});
-
-router.post('/verify', authMiddleware, async (_req: AuthenticatedRequest, res: Response) => {
-  // A request from a signed-in client is not an identity/liveness result.
-  // No biometric uploads are accepted while a trusted provider is unavailable.
-  return res.status(503).json({
-    success: false,
-    code: 'VERIFICATION_UNAVAILABLE',
-    status: 'UNVERIFIED',
-    verified: false,
-    message: 'Face verification is unavailable. You can continue without a verified badge.',
-  });
-});
-
-router.get('/verification-status', authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
-  if (!req.user) return res.status(401).json({ success: false });
-  const fresh = await db.findUserById(req.user.id);
-  if (!fresh) return res.status(404).json({ success: false });
-  const status = fresh.verificationStatus || 'unverified';
-  return res.json({
-    success: true,
-    available: false,
-    status: status.toUpperCase(),
-    verified: status === 'verified',
-    message: 'New face verification is currently unavailable.',
-  });
 });
 
 router.get('/completion', authMiddleware, async (req: AuthenticatedRequest, res: Response) => {

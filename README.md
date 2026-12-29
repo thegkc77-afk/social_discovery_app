@@ -328,7 +328,7 @@ password, not the account password).
 
 ## Known limitations
 
-- Face/liveness verification is not integrated: `POST /api/profile/verify` returns `503` and no biometric data is collected.
+- Face/liveness verification is not part of the app: there is no face-check screen, no bundled face models and no verification endpoint, so no biometric data is collected.
 - Email OTP is the only sign-in method. Phone OTP, password login and two-step verification are closed (`410`), and legacy accounts without an email address need a support-led recovery path.
 - The API is designed for a single instance per SQLite file; horizontal scaling needs a different store and shared rate limiting.
 - Web sessions use bearer tokens in the client, with no cross-site cookie authentication.

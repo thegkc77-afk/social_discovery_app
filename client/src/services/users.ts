@@ -4,19 +4,36 @@ import type { OnboardingProgress } from '../utils/onboarding-route';
 import { DEMO_MODE } from '../config/demo';
 import { DEMO_PROFILE } from '../data/demoData';
 import { getAccessToken, getUserCache, saveUserCache } from '../utils/storage';
+import { fetchWithTimeout } from '../utils/http';
 import { getLocationName, getLocationCoordinates } from '../utils/location';
 import { User, updateActiveUser } from '../data/mockData';
 
-export const fetchUserProfile = async (_userId?: string): Promise<User | null> => {
+/**
+ * The signed-in user's own profile, kept in memory for the session. A tab
+ * switch used to remount the screen and pay for the same read again, so the
+ * profile is reused while it is fresh. `maxAgeMs` is opt-in: 0 always asks
+ * the server.
+ */
+let profileCache: { at: number; user: User } | null = null;
+
+/** Drops the in-memory copy after a write so the next read is fresh. */
+export function invalidateProfileCache(): void {
+  profileCache = null;
+}
+
+export const fetchUserProfile = async (_userId?: string, maxAgeMs = 0): Promise<User | null> => {
   if (DEMO_MODE) {
     await saveUserCache(DEMO_PROFILE);
     updateActiveUser(DEMO_PROFILE as any);
     return DEMO_PROFILE;
   }
+  if (maxAgeMs > 0 && profileCache && Date.now() - profileCache.at < maxAgeMs) {
+    return profileCache.user;
+  }
   try {
     const token = await getAccessToken();
     if (token) {
-      const res = await fetch(`${API_BASE_URL}/profile`, {
+      const res = await fetchWithTimeout(`${API_BASE_URL}/profile`, {
         headers: { Authorization: `Bearer ${token}` },
       });
       const data = await res.json();
@@ -59,6 +76,7 @@ export const fetchUserProfile = async (_userId?: string): Promise<User | null> =
 
         await saveUserCache(userObj);
         updateActiveUser(userObj as any);
+        profileCache = { at: Date.now(), user: userObj };
         return userObj;
       }
     }
@@ -112,6 +130,7 @@ async function requestOwnProfile<T>(suffix: string, method: 'GET' | 'PUT' | 'POS
 }
 
 async function updateSavedProfileCache(patch: object): Promise<void> {
+  invalidateProfileCache();
   try {
     const merged = { ...(await getUserCache()), ...patch };
     await saveUserCache(merged);
@@ -138,6 +157,7 @@ export const updateBasicProfile = async (profileData: {
 };
 
 export const saveUserPhotos = async (photos: ProfilePhotoInput[], progress?: (fraction: number) => void): Promise<string[]> => {
+  invalidateProfileCache();
   const saved = await uploadProfilePhotos(photos, progress);
   const cached = (await getUserCache()) || {};
   const merged = {
@@ -188,18 +208,40 @@ export const fetchProfileCompletion = (): Promise<OnboardingProgress> =>
 export const completeProfileOnboarding = (): Promise<OnboardingProgress> =>
   requestOwnProfile<OnboardingProgress>('/onboarding/complete', 'POST', {});
 
-export const fetchAvailableInterests = async (): Promise<{ id: string; name: string }[]> => {
+type CatalogItem = { id: string; name: string };
+
+/**
+ * The interest and intent lists change with a deploy, not during a session,
+ * so each one is fetched once and reused. Onboarding and Edit Profile both
+ * asked for them, which made those screens wait on reads that never differ.
+ */
+const CATALOG_TTL_MS = 10 * 60_000;
+const catalogCache = new Map<string, { at: number; items: CatalogItem[] }>();
+
+function cachedCatalog(key: string): CatalogItem[] | null {
+  const hit = catalogCache.get(key);
+  return hit && Date.now() - hit.at < CATALOG_TTL_MS ? hit.items : null;
+}
+
+function rememberCatalog(key: string, items: CatalogItem[]): CatalogItem[] {
+  catalogCache.set(key, { at: Date.now(), items });
+  return items;
+}
+
+export const fetchAvailableInterests = async (): Promise<CatalogItem[]> => {
+  const cached = cachedCatalog('interests');
+  if (cached) return cached;
   try {
-    const res = await fetch(`${API_BASE_URL}/interests`);
+    const res = await fetchWithTimeout(`${API_BASE_URL}/interests`, {}, 8000);
     const data = await res.json();
     if (data.success && Array.isArray(data.data)) {
-      return data.data;
+      return rememberCatalog('interests', data.data);
     }
   } catch (e) {
     console.warn('[UsersService] fetchAvailableInterests network error:', e);
   }
 
-  return [
+  return rememberCatalog('interests', [
     { id: 'gaming', name: 'Gaming' },
     { id: 'dancing', name: 'Dancing' },
     { id: 'music', name: 'Music' },
@@ -208,24 +250,26 @@ export const fetchAvailableInterests = async (): Promise<{ id: string; name: str
     { id: 'books', name: 'Books' },
     { id: 'traveling', name: 'Traveling' },
     { id: 'gym_fitness', name: 'Gym & Fitness' },
-  ];
+  ]);
 };
 
-export const fetchAvailableIntents = async (): Promise<{ id: string; name: string }[]> => {
+export const fetchAvailableIntents = async (): Promise<CatalogItem[]> => {
+  const cached = cachedCatalog('intents');
+  if (cached) return cached;
   try {
-    const res = await fetch(`${API_BASE_URL}/intents`);
+    const res = await fetchWithTimeout(`${API_BASE_URL}/intents`, {}, 8000);
     const data = await res.json();
     if (data.success && Array.isArray(data.data)) {
-      return data.data;
+      return rememberCatalog('intents', data.data);
     }
   } catch (e) {
     console.warn('[UsersService] fetchAvailableIntents network error:', e);
   }
 
-  return [
+  return rememberCatalog('intents', [
     { id: 'dating', name: 'Dating' },
     { id: 'friendship', name: 'Friendship' },
     { id: 'networking', name: 'Networking' },
     { id: 'just_talking', name: 'Just Talking' },
-  ];
+  ]);
 };

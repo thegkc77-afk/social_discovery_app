@@ -1,16 +1,16 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { View, StyleSheet, Pressable, ScrollView, Animated, TouchableOpacity, Platform, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Text } from '../components/ui/AppText';
+import { Text } from '../../components/ui/AppText';
 import { useRouter, useLocalSearchParams } from 'expo-router';
-import { Colors } from '../constants/theme';
-import BottomNavBar from '../components/ui/BottomNavBar';
+import { Colors } from '../../constants/theme';
+import BottomNavBar from '../../components/ui/BottomNavBar';
 import { Heart, Zap, Check } from 'lucide-react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 
-import { connectSocket } from '../services/socket';
-import { ensureAuthenticated } from '../services/auth';
-import { cancelTalkNowSession, joinTalkNow } from '../services/talkNow';
+import { connectSocket } from '../../services/socket';
+import { ensureAuthenticated } from '../../services/auth';
+import { cancelTalkNowSession, joinTalkNow } from '../../services/talkNow';
 
 export default function TalkNowScreen() {
   const router = useRouter();

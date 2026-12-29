@@ -50,7 +50,7 @@ export default function ManualLocationScreen() {
       if (destination) router.replace(destination);
       else {
         await completeProfileOnboarding();
-        router.push('/verification?next=/onboarding/profile-complete' as Parameters<typeof router.push>[0]);
+        router.push('/onboarding/profile-complete' as Parameters<typeof router.push>[0]);
       }
     } catch (error) {
       setSaveError(error instanceof Error ? error.message : 'Could not save your location. Tap the city to try again.');

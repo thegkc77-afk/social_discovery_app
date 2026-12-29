@@ -164,22 +164,42 @@ export default function EditProfileScreen() {
     setSaving(true);
     try {
       const dob = day && month && year ? `${year}-${month}-${day}` : undefined;
-      await updateBasicProfile({
-        name: name.trim(),
-        ...(dob ? { dateOfBirth: dob } : {}),
-        gender,
-        bio,
-        education,
-        occupation,
-      });
-      if (intents.length > 0) await saveUserIntents(intents);
-      await saveUserInterests(interests);
-      await saveProfileTags({ hobbies, gaming });
-      await saveProfilePrompts(prompts);
+      // These fields live in separate tables, so no write depends on another.
+      // Sent one after another a save cost up to six round trips, and six
+      // stalled ones looked exactly like a server that had died. They go
+      // together now, and whatever did fail is named instead of swallowed.
+      const writes: [string, Promise<unknown>][] = [
+        ['your details', updateBasicProfile({
+          name: name.trim(),
+          ...(dob ? { dateOfBirth: dob } : {}),
+          gender,
+          bio,
+          education,
+          occupation,
+        })],
+        ['your interests', saveUserInterests(interests)],
+        ['your hobbies and gaming', saveProfileTags({ hobbies, gaming })],
+        ['your prompts', saveProfilePrompts(prompts)],
+      ];
+      if (intents.length > 0) writes.push(['what you are looking for', saveUserIntents(intents)]);
+
+      const results = await Promise.allSettled(writes.map(([, write]) => write));
+      const failed = results
+        .map((result, index) => (result.status === 'rejected' ? writes[index][0] : null))
+        .filter((label): label is string => Boolean(label));
+
       const existingUrls = photos.filter((photo): photo is string => typeof photo === 'string');
       const hasNewUploads = photos.some((photo) => typeof photo !== 'string');
       if (hasNewUploads || existingUrls.length !== photos.length) {
-        await saveUserPhotos(photos);
+        try {
+          await saveUserPhotos(photos);
+        } catch {
+          failed.push('your photos');
+        }
+      }
+      if (failed.length > 0) {
+        setError(`Saved the rest, but ${failed.join(', ')} could not be saved. Try again.`);
+        return;
       }
       router.back();
     } catch (e) {

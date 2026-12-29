@@ -2,6 +2,7 @@ import { io, Socket } from 'socket.io-client';
 import { DEMO_MODE } from '../config/demo';
 import { getAccessToken, clearAuthStorage } from '../utils/storage';
 import { getApiBaseUrl, getSocketBaseUrl } from '../config/api';
+import { fetchWithTimeout } from '../utils/http';
 
 let socketInstance: Socket | null = null;
 let socketToken: string | null = null;
@@ -113,7 +114,7 @@ async function chatRequest(method: 'GET' | 'POST', path: string, body?: unknown)
   const token = await getAccessToken();
   if (!token) throw new ChatHttpError('Sign in again to open this conversation.', 401);
 
-  const response = await fetch(`${getApiBaseUrl()}${path}`, {
+  const response = await fetchWithTimeout(`${getApiBaseUrl()}${path}`, {
     method,
     headers: {
       Authorization: `Bearer ${token}`,

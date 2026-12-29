@@ -1,24 +1,24 @@
 import React, { useState, useCallback } from 'react';
 import { View, StyleSheet, ScrollView, TouchableOpacity, Platform, Modal } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Text } from '../components/ui/AppText';
+import { Text } from '../../components/ui/AppText';
 import { useFocusEffect, useRouter } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Colors } from '../constants/theme';
-import { D, R, T, card, cardShadow } from '../constants/design';
-import ToggleSwitch from '../components/ui/ToggleSwitch';
-import BottomNavBar from '../components/ui/BottomNavBar';
-import ProfileImage from '../components/ui/ProfileImage';
-import type { ProfilePhotoInput } from '../services/profilePhotos';
-import Avatar from '../components/ui/Avatar';
+import { Colors } from '../../constants/theme';
+import { D, R, T, card, cardShadow } from '../../constants/design';
+import ToggleSwitch from '../../components/ui/ToggleSwitch';
+import BottomNavBar from '../../components/ui/BottomNavBar';
+import ProfileImage from '../../components/ui/ProfileImage';
+import type { ProfilePhotoInput } from '../../services/profilePhotos';
+import Avatar from '../../components/ui/Avatar';
 import { Settings, Camera, Plus, Edit2, LogOut, Check, X, Image as ImageIcon } from 'lucide-react-native';
-import VerifiedBadge from '../components/ui/VerifiedBadge';
-import { fetchUserProfile, saveUserPhotos } from '../services/users';
-import { logoutUser } from '../services/auth';
-import { getUserCache } from '../utils/storage';
-import { getLocationName } from '../utils/location';
-import { User } from '../data/mockData';
+import VerifiedBadge from '../../components/ui/VerifiedBadge';
+import { fetchUserProfile, saveUserPhotos } from '../../services/users';
+import { logoutUser } from '../../services/auth';
+import { getUserCache } from '../../utils/storage';
+import { getLocationName } from '../../utils/location';
+import { User } from '../../data/mockData';
 
 const AVATAR_OPTIONS: string[] = [];
 
@@ -50,7 +50,7 @@ export default function ProfileScreen() {
       }
     }
 
-    const remote = await fetchUserProfile();
+    const remote = await fetchUserProfile(undefined, 30_000);
     if (remote && isFocused.current) {
       setCurrentUser(remote);
       if (remote.avatar) setProfileAvatar(remote.avatar);

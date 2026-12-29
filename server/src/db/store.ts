@@ -280,19 +280,39 @@ class DatabaseStore {
   }
 
   private async hydrateUser(row: any): Promise<User> {
-    const photos = (
-      await all<any>('SELECT url FROM profile_photos WHERE user_id = ? ORDER BY display_order ASC', [row.id])
-    ).map((p) => p.url).filter(isProfilePhotoRef);
+    // One statement instead of five. Every authenticated request hydrates a
+    // user at least once, so on a serverless host these round trips were the
+    // largest fixed cost of opening a screen. Each part is an index lookup.
+    const detail = await one<any>(
+      `SELECT
+         COALESCE((SELECT array_agg(p.url ORDER BY p.display_order ASC) FROM profile_photos p WHERE p.user_id = u.id), '{}') AS photo_urls,
+         COALESCE((SELECT array_agg(i.interest) FROM user_interests i WHERE i.user_id = u.id), '{}') AS interest_list,
+         COALESCE((SELECT array_agg(t.intent) FROM user_intents t WHERE t.user_id = u.id), '{}') AS intent_list,
+         l.name AS location_name,
+         l.latitude AS location_latitude,
+         l.longitude AS location_longitude,
+         l.source AS location_source,
+         l.updated_at AS location_updated_at
+       FROM users u
+       LEFT JOIN user_locations l ON l.user_id = u.id
+       WHERE u.id = ?`,
+      [row.id]
+    );
 
-    const interests = (
-      await all<any>('SELECT interest FROM user_interests WHERE user_id = ?', [row.id])
-    ).map((i) => i.interest);
-
-    const intents = (
-      await all<any>('SELECT intent FROM user_intents WHERE user_id = ?', [row.id])
-    ).map((i) => normalizeIntent(i.intent)).filter((i): i is string => Boolean(i));
-
-    const loc = await one<any>('SELECT * FROM user_locations WHERE user_id = ?', [row.id]);
+    const photos = ((detail?.photo_urls ?? []) as string[]).filter(isProfilePhotoRef);
+    const interests = (detail?.interest_list ?? []) as string[];
+    const intents = ((detail?.intent_list ?? []) as string[])
+      .map((intent) => normalizeIntent(intent))
+      .filter((intent): intent is string => Boolean(intent));
+    const loc = detail && detail.location_name !== null && detail.location_name !== undefined
+      ? {
+          name: detail.location_name,
+          latitude: detail.location_latitude,
+          longitude: detail.location_longitude,
+          source: detail.location_source,
+          updated_at: detail.location_updated_at,
+        }
+      : null;
 
     return this.mapUserRow(row, photos, interests, intents, loc);
   }

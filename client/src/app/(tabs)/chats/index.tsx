@@ -1,15 +1,15 @@
 import React, { useState, useEffect } from 'react';
 import { View, StyleSheet, FlatList, Pressable, ActivityIndicator, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Text, TextInput } from '../../components/ui/AppText';
+import { Text, TextInput } from '../../../components/ui/AppText';
 import { useRouter } from 'expo-router';
-import { Colors } from '../../constants/theme';
-import BottomNavBar from '../../components/ui/BottomNavBar';
-import Avatar from '../../components/ui/Avatar';
+import { Colors } from '../../../constants/theme';
+import BottomNavBar from '../../../components/ui/BottomNavBar';
+import Avatar from '../../../components/ui/Avatar';
 import { Search, MessageSquare } from 'lucide-react-native';
-import { fetchConversations, ChatConversation } from '../../services/chat';
-import { ensureAuthenticated } from '../../services/auth';
-import { demoChatSummaries, SHOW_DEMO_CHATS } from '../../data/demoChats';
+import { fetchConversations, ChatConversation } from '../../../services/chat';
+import { ensureAuthenticated } from '../../../services/auth';
+import { demoChatSummaries, SHOW_DEMO_CHATS } from '../../../data/demoChats';
 
 export default function ChatsIndexScreen() {
   const router = useRouter();

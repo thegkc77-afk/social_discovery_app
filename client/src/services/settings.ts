@@ -1,5 +1,6 @@
 import { API_BASE_URL } from '../config/api';
 import { getAccessToken } from '../utils/storage';
+import { fetchWithTimeout } from '../utils/http';
 
 /**
  * Settings API calls. Every screen in the Settings module reads and writes
@@ -8,7 +9,7 @@ import { getAccessToken } from '../utils/storage';
 async function request<T>(path: string, method: 'GET' | 'PUT' | 'POST' | 'DELETE', body?: unknown): Promise<T> {
   const token = await getAccessToken();
   if (!token) throw new Error('Please sign in again to change your settings.');
-  const response = await fetch(`${API_BASE_URL}${path}`, {
+  const response = await fetchWithTimeout(`${API_BASE_URL}${path}`, {
     method,
     headers: {
       Accept: 'application/json',

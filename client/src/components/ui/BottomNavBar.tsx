@@ -44,7 +44,10 @@ export default function BottomNavBar() {
         return (
           <Pressable
             key={item.route}
-            onPress={() => router.replace(item.route as any)}
+            // navigate switches the tab and leaves the other tabs mounted.
+            // replace rebuilt the screen, which is why every tab tap used to
+            // refire all of its requests.
+            onPress={() => router.navigate(item.route as any)}
             style={styles.navButton}
           >
             <View style={[styles.activeDot, !isActive && { opacity: 0 }]} />

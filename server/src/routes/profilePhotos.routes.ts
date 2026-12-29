@@ -136,14 +136,31 @@ router.put('/', authMiddleware, async (req: AuthenticatedRequest, res: Response)
 router.get('/:id/content', authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
   const id = req.params.id;
   if (typeof id !== 'string' || !/^[a-f0-9-]{36}$/i.test(id)) return res.sendStatus(404);
-  const bytes = await readProfilePhoto(req.user!.id, id);
-  if (!bytes) return res.sendStatus(404);
-  res.set({
-    'Cache-Control': 'private, no-store, max-age=0',
+
+  // A photo asset id is generated fresh for every upload and is never reused,
+  // so this URL's bytes can never change: the response is immutable, and the
+  // phone can keep it instead of downloading the same avatar on every render.
+  // It stays private, so only this signed-in device may store it.
+  const etag = `"${id}"`;
+  const cacheHeaders = {
+    'Cache-Control': 'private, max-age=31536000, immutable',
+    ETag: etag,
     'X-Content-Type-Options': 'nosniff',
     'Content-Security-Policy': "default-src 'none'; sandbox",
     'Content-Type': 'image/jpeg',
-  });
+  };
+
+  // Authorization runs before the 304 so a cached copy is never confirmed to
+  // someone who may not see the photo.
+  const bytes = await readProfilePhoto(req.user!.id, id);
+  if (!bytes) return res.sendStatus(404);
+
+  if ((req.headers['if-none-match'] || '').includes(etag)) {
+    res.set(cacheHeaders);
+    return res.status(304).end();
+  }
+
+  res.set(cacheHeaders);
   return res.end(Buffer.from(bytes));
 });
 

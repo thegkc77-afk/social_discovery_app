@@ -4,6 +4,8 @@ import { probeBackend, backendUrlHint } from './backend';
 import { DEMO_MODE, DEMO_TOKEN } from '../config/demo';
 import { DEMO_AUTH_USER } from '../data/demoData';
 import { saveAuthTokens, saveUserCache, getAccessToken, getUserCache, clearAuthStorage } from '../utils/storage';
+import { fetchWithTimeout } from '../utils/http';
+import { invalidateProfileCache } from './users';
 
 const AUTH_REQUEST_TIMEOUT_MS = 15000;
 const inFlightEmailSends = new Map<string, Promise<any>>();
@@ -185,6 +187,9 @@ export const verifyEmailOTP = async (email: string, otp: string, acceptedTerms =
       body: JSON.stringify({ email: cleanEmail, otp: otp.trim(), acceptedTerms }),
     });
     if (data?.success && data?.token) {
+      // A different account may have been signed in on this device before, so
+      // the in-memory profile from the previous session must not survive.
+      invalidateProfileCache();
       await saveAuthTokens(data.token, data.token);
       await saveUserCache(data.user);
       return data;
@@ -209,6 +214,7 @@ export const signInWithGoogle = async (idToken: string, acceptedTerms: boolean) 
     body: JSON.stringify({ idToken, acceptedTerms }),
   });
   if (data?.success && data?.token) {
+    invalidateProfileCache();
     await saveAuthTokens(data.token, data.token);
     await saveUserCache(data.user);
     return data;
@@ -221,7 +227,7 @@ export const fetchCurrentUser = async (): Promise<AuthUser | null> => {
   if (!token || token === 'mock-otp-token') return null;
 
   try {
-    const res = await fetch(`${API_BASE_URL}/auth/me`, {
+    const res = await fetchWithTimeout(`${API_BASE_URL}/auth/me`, {
       method: 'GET',
       headers: {
         'Content-Type': 'application/json',
@@ -243,6 +249,7 @@ export const fetchCurrentUser = async (): Promise<AuthUser | null> => {
 
 export const logoutUser = async () => {
   disconnectSocket();
+  invalidateProfileCache();
   try {
     await clearAuthStorage();
   } catch (e) {
@@ -261,7 +268,7 @@ export const ensureAuthenticated = async (): Promise<{ token: string; user: Auth
 
   if (existingToken && existingToken !== 'mock-otp-token') {
     try {
-      const res = await fetch(`${API_BASE_URL}/auth/me`, {
+      const res = await fetchWithTimeout(`${API_BASE_URL}/auth/me`, {
         method: 'GET',
         headers: {
           'Content-Type': 'application/json',

@@ -2,6 +2,8 @@ import { API_BASE_URL } from '../config/api';
 import { DEMO_MODE } from '../config/demo';
 import { DEMO_USERS } from '../data/demoData';
 import { getAccessToken } from '../utils/storage';
+import { fetchWithTimeout } from '../utils/http';
+import { fetchAvailableIntents } from './users';
 import { getLocationName, getLocationCoordinates, LocationValue } from '../utils/location';
 import { User } from '../data/mockData';
 
@@ -26,12 +28,10 @@ export interface MatchingCriteria {
   maxDistanceKm: number;
 }
 
-export const fetchIntentOptions = async (): Promise<{ id: string; name: string }[]> => {
-  const res = await fetch(API_BASE_URL + '/intents');
-  const result = await res.json();
-  if (!res.ok || !result.success || !Array.isArray(result.data)) throw new Error('Unable to load connection intents.');
-  return result.data;
-};
+export const fetchIntentOptions = async (): Promise<{ id: string; name: string }[]> =>
+  // Shared, cached read: the intent catalog is a deploy-time constant, and
+  // Explore asked for it again on every focus.
+  fetchAvailableIntents();
 
 export const fetchDiscoverySnapshot = async (limit = 20, intent?: string, mood?: string): Promise<{ users: User[]; locationRequired: boolean; moods: string[] }> => {
   if (DEMO_MODE) return { users: DEMO_USERS.slice(0, limit), locationRequired: false, moods: [] };
@@ -40,7 +40,7 @@ export const fetchDiscoverySnapshot = async (limit = 20, intent?: string, mood?:
   const query = new URLSearchParams({ limit: String(limit) });
   if (intent) query.set('intent', intent);
   if (mood) query.set('mood', mood);
-  const res = await fetch(API_BASE_URL + '/users/discovery?' + query, {
+  const res = await fetchWithTimeout(API_BASE_URL + '/users/discovery?' + query, {
     headers: { Authorization: 'Bearer ' + token },
   });
   const data = await res.json();
@@ -59,7 +59,7 @@ export const fetchUserMatches = async (): Promise<any[]> => {
   try {
     const token = await getAccessToken();
     if (token) {
-      const res = await fetch(`${API_BASE_URL}/matches`, {
+      const res = await fetchWithTimeout(`${API_BASE_URL}/matches`, {
         headers: { Authorization: `Bearer ${token}` },
       });
       const data = await res.json();

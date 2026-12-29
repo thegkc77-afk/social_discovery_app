@@ -25,7 +25,7 @@ export default function LocationOnboardingScreen() {
     setErrorMessage(null);
     try {
       await completeProfileOnboarding();
-      router.push('/verification?next=/onboarding/profile-complete' as Parameters<typeof router.push>[0]);
+      router.push('/onboarding/profile-complete' as Parameters<typeof router.push>[0]);
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : 'Could not finish onboarding. Try again.');
     } finally {
@@ -74,9 +74,8 @@ export default function LocationOnboardingScreen() {
       await saveUserLocation(cityString, latitude, longitude, 'gps');
       onboarding.setLocation(cityString, { latitude, longitude });
 
-      // Persist the onboarding decision separately from optional verification.
       await completeProfileOnboarding();
-      router.push('/verification?next=/onboarding/profile-complete' as Parameters<typeof router.push>[0]);
+      router.push('/onboarding/profile-complete' as Parameters<typeof router.push>[0]);
     } catch (error: any) {
       console.error('[LocationScreen] Error requesting location:', error);
       setErrorMessage(error instanceof Error ? error.message : 'Unable to save your location. Try again or set it manually.');

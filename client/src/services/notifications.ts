@@ -2,6 +2,7 @@ import { Platform } from 'react-native';
 import Constants from 'expo-constants';
 import { API_BASE_URL } from '../config/api';
 import { getAccessToken } from '../utils/storage';
+import { fetchWithTimeout } from '../utils/http';
 
 export interface NotificationPrefs {
   newMatches: boolean;
@@ -12,7 +13,7 @@ export interface NotificationPrefs {
 async function authorizedFetch(path: string, init: RequestInit = {}) {
   const token = await getAccessToken();
   if (!token) throw new Error('Sign in again to change notifications.');
-  const response = await fetch(`${API_BASE_URL}${path}`, {
+  const response = await fetchWithTimeout(`${API_BASE_URL}${path}`, {
     ...init,
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...(init.headers || {}) },
   });

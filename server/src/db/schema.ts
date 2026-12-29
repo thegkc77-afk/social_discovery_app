@@ -284,6 +284,15 @@ CREATE TABLE IF NOT EXISTS account_deletions (
   reason TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL
 );
+
+-- Indexes for the reads every signed-in screen makes. Without these the
+-- profile hydrate, the photo endpoint and discovery each scanned a whole
+-- table, which is what made a phone wait on queries that should be lookups.
+CREATE INDEX IF NOT EXISTS profile_photos_owner_idx ON profile_photos(user_id, display_order);
+CREATE INDEX IF NOT EXISTS matches_user_a_idx ON matches(user_a_id, status);
+CREATE INDEX IF NOT EXISTS matches_user_b_idx ON matches(user_b_id, status);
+CREATE INDEX IF NOT EXISTS blocks_blocked_idx ON blocks(blocked_id);
+CREATE INDEX IF NOT EXISTS users_discovery_idx ON users(account_status, profile_visible, updated_at DESC);
 `;
 
 let schemaReady: Promise<void> | null = null;

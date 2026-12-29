@@ -1,16 +1,16 @@
-import ProfileImage from '../components/ui/ProfileImage';
+import ProfileImage from '../../components/ui/ProfileImage';
 import React, { useState, useCallback, useRef } from 'react';
 import { View, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, RefreshControl, Dimensions, Modal, Platform, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Text } from '../components/ui/AppText';
+import { Text } from '../../components/ui/AppText';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Colors, Gradients } from '../constants/theme';
-import { D, R, T, cardShadow, photoShadow } from '../constants/design';
-import { getUserCache } from '../utils/storage';
-import { getLocationName, formatLocationName } from '../utils/location';
-import BottomNavBar from '../components/ui/BottomNavBar';
-import VerifiedBadge from '../components/ui/VerifiedBadge';
+import { Colors, Gradients } from '../../constants/theme';
+import { D, R, T, cardShadow, photoShadow } from '../../constants/design';
+import { getUserCache } from '../../utils/storage';
+import { getLocationName, formatLocationName } from '../../utils/location';
+import BottomNavBar from '../../components/ui/BottomNavBar';
+import VerifiedBadge from '../../components/ui/VerifiedBadge';
 import {
   MapPin,
   Sparkles,
@@ -21,11 +21,11 @@ import {
   Settings,
   Flag,
 } from 'lucide-react-native';
-import { fetchDiscoverySnapshot, fetchIntentOptions } from '../services/matching';
-import { fetchUnreadNotificationCount, sendLike } from '../services/likes';
-import { User } from '../data/mockData';
-import { blockUser } from '../services/chat';
-import ReportSheet from '../components/ReportSheet';
+import { fetchDiscoverySnapshot, fetchIntentOptions } from '../../services/matching';
+import { fetchUnreadNotificationCount, sendLike } from '../../services/likes';
+import { User } from '../../data/mockData';
+import { blockUser } from '../../services/chat';
+import ReportSheet from '../../components/ReportSheet';
 
 const { width } = Dimensions.get('window');
 
