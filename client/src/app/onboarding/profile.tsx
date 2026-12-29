@@ -128,9 +128,9 @@ export default function ProfileInfoScreen() {
             </Text>
           </View>
 
-          {/* First Name Field */}
+          {/* Full Name Field */}
           <View style={styles.section}>
-            <Text style={styles.sectionLabel}>First name</Text>
+            <Text style={styles.sectionLabel}>Full name</Text>
             <Pressable
               onPress={() => nameRef.current?.focus()}
               style={[
@@ -140,7 +140,7 @@ export default function ProfileInfoScreen() {
             >
               <TextInput
                 ref={nameRef}
-                placeholder="What should we call you?"
+                placeholder="Your full name"
                 placeholderTextColor="#C9A9B8"
                 value={name}
                 onChangeText={setName}

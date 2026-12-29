@@ -92,7 +92,7 @@ export default function PersonProfileScreen() {
 
             <View style={styles.body}>
               <View style={styles.nameRow}>
-                <Text style={styles.name}>{profile.name}</Text>
+                <Text style={styles.name} numberOfLines={1}>{profile.name}</Text>
                 {profile.age ? <Text style={styles.age}>, {profile.age}</Text> : null}
                 {profile.verified ? <VerifiedBadge size={18} /> : null}
               </View>
@@ -206,7 +206,7 @@ const styles = StyleSheet.create({
   galleryImage: { width, height: 420 },
   body: { paddingHorizontal: 16, paddingTop: 16, gap: 14 },
   nameRow: { flexDirection: 'row', alignItems: 'baseline', gap: 4 },
-  name: { ...T.display },
+  name: { ...T.display, flexShrink: 1 },
   age: { fontFamily: 'Playfair', fontSize: 22, fontWeight: '600', color: D.ink2 },
   locationRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   locationText: { fontSize: 13, color: D.muted },

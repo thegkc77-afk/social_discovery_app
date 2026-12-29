@@ -314,7 +314,7 @@ export default function DiscoverScreen() {
                       style={styles.cardInfoOverlay}
                     >
                       <View style={styles.nameRow}>
-                        <Text style={styles.userName}>{user.name}</Text>
+                        <Text style={styles.userName} numberOfLines={1}>{user.name}</Text>
                         {user.age > 0 && <Text style={styles.userAge}>, {user.age}</Text>}
                         {user.verificationStatus === 'verified' && (
                           <Text style={styles.verifiedTick}>  ✓</Text>
@@ -405,7 +405,7 @@ export default function DiscoverScreen() {
               >
                 <X size={24} color={Colors.text} />
               </TouchableOpacity>
-              <Text style={styles.modalTitle}>{selectedUser.name}</Text>
+              <Text style={styles.modalTitle} numberOfLines={1}>{selectedUser.name}</Text>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                 <TouchableOpacity
                   onPress={() => setReportingUser(selectedUser)}
@@ -440,7 +440,7 @@ export default function DiscoverScreen() {
               {/* Bio & Details */}
               <View style={styles.modalDetails}>
                 <View style={styles.modalNameRow}>
-                  <Text style={styles.modalName}>{selectedUser.name}</Text>
+                  <Text style={styles.modalName} numberOfLines={1}>{selectedUser.name}</Text>
                   {selectedUser.age > 0 && <Text style={styles.modalAge}>, {selectedUser.age}</Text>}
                   {selectedUser.verificationStatus === 'verified' && <VerifiedBadge size={18} />}
                 </View>
@@ -574,7 +574,7 @@ const styles = StyleSheet.create({
   distanceText: { fontSize: 12.5, fontWeight: '600', color: D.ink },
   cardInfoOverlay: { position: 'absolute', bottom: 0, left: 0, right: 0, paddingHorizontal: 18, paddingTop: 90, paddingBottom: 18 },
   nameRow: { flexDirection: 'row', alignItems: 'baseline' },
-  userName: { ...T.display, color: '#FFFFFF' },
+  userName: { ...T.display, color: '#FFFFFF', flexShrink: 1 },
   userAge: { fontFamily: 'Playfair', fontSize: 25, lineHeight: 30, fontWeight: '600', letterSpacing: -0.55, color: 'rgba(255,255,255,0.92)' },
   verifiedTick: { fontSize: 18, fontWeight: '700', color: '#FFFFFF' },
   userBio: { fontSize: 14, lineHeight: 20, color: 'rgba(255,255,255,0.9)', marginTop: 4 },
@@ -626,7 +626,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: D.line,
   },
   modalCloseBtn: { padding: 6 },
-  modalTitle: { ...T.headline, fontSize: 15 },
+  modalTitle: { ...T.headline, fontSize: 15, flexShrink: 1 },
   modalActionBtn: { padding: 6 },
   modalScroll: { flex: 1 },
   modalScrollContent: { paddingBottom: 100 },
@@ -634,7 +634,7 @@ const styles = StyleSheet.create({
   galleryImage: { width: width, height: 380 },
   modalDetails: { padding: 20 },
   modalNameRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  modalName: { ...T.title },
+  modalName: { ...T.title, flexShrink: 1 },
   modalAge: { fontSize: 18, fontWeight: '500', color: D.muted },
   locationBadgeRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 6 },
   locationBadgeText: { ...T.small },

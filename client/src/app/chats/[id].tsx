@@ -322,7 +322,7 @@ function ChatConversation({ routeId, initialMatchId, activeTopic }: {
             <Avatar source={recipient.avatar} size={40} />
             <View style={styles.headerNameWrapper}>
               <View style={styles.headerNameRow}>
-                <Text style={styles.headerName}>{recipient.name}</Text>
+                <Text style={styles.headerName} numberOfLines={1}>{recipient.name}</Text>
                 {recipient.verified && <VerifiedBadge size={13} />}
               </View>
             </View>

@@ -61,7 +61,7 @@ export default function ChatsIndexScreen() {
       <Avatar size={56} />
       <View style={styles.chatDetails}>
         <View style={styles.chatHeaderRow}>
-          <Text style={styles.chatName}>{item.name}</Text>
+          <Text style={styles.chatName} numberOfLines={1}>{item.name}</Text>
           <View style={styles.samplePill}><Text style={styles.samplePillText}>Sample</Text></View>
           <Text style={styles.chatTime}>{item.timeLabel}</Text>
         </View>
@@ -84,7 +84,7 @@ export default function ChatsIndexScreen() {
         <Avatar source={user?.avatar || undefined} size={56} />
         <View style={styles.chatDetails}>
           <View style={styles.chatHeaderRow}>
-            <Text style={styles.chatName}>{user?.name || 'VibeMatch User'}</Text>
+            <Text style={styles.chatName} numberOfLines={1}>{user?.name || 'VibeMatch User'}</Text>
             <Text style={styles.chatTime}>
               {formatTime((typeof item.lastMessage === 'object' ? item.lastMessage?.createdAt : item.lastMessageTime) || item.updatedAt)}
             </Text>
@@ -247,6 +247,7 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '700',
     color: Colors.text,
+    flexShrink: 1,
   },
   samplePill: {
     paddingHorizontal: 7, paddingVertical: 2, borderRadius: 6,
