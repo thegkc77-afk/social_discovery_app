@@ -177,6 +177,64 @@ export const saveUserPhotos = async (photos: ProfilePhotoInput[], progress?: (fr
   return saved;
 };
 
+export type PhotoSaveOutcome = {
+  /** One entry per slot, a saved ref or null where nothing could be saved. */
+  refs: (string | null)[];
+  saved: string[];
+  failed: { position: number; message: string }[];
+};
+
+/**
+ * Saves the photo set in the order given, first photo is the main one.
+ *
+ * The whole set goes in one request when it can, which is one upload and one
+ * progress bar. If that request fails, the photos are saved one at a time so a
+ * single bad file cannot cost the rest: every photo that lands is kept, and the
+ * failed slots come back with their message so the screen can offer a retry.
+ */
+export const saveUserPhotosResilient = async (
+  images: (ProfilePhotoInput | null)[],
+  progress?: (fraction: number) => void,
+): Promise<PhotoSaveOutcome> => {
+  const present = images.filter((image): image is ProfilePhotoInput => image !== null);
+  try {
+    const saved = await saveUserPhotos(present, progress);
+    const refs: (string | null)[] = [];
+    let cursor = 0;
+    for (const image of images) refs.push(image === null ? null : (saved[cursor++] ?? null));
+    return { refs, saved, failed: [] };
+  } catch (batchError) {
+    const refs: (string | null)[] = images.map((image) => (typeof image === 'string' ? image : null));
+    const failed: { position: number; message: string }[] = [];
+    for (let position = 0; position < images.length; position += 1) {
+      const image = images[position];
+      if (!image || typeof image === 'string') continue;
+      const payload: ProfilePhotoInput[] = [];
+      const slots: number[] = [];
+      for (let index = 0; index < images.length; index += 1) {
+        const value = index === position ? image : refs[index];
+        if (!value) continue;
+        payload.push(value);
+        slots.push(index);
+      }
+      try {
+        const saved = await saveUserPhotos(payload, progress);
+        slots.forEach((slot, index) => { refs[slot] = saved[index] ?? null; });
+      } catch (error) {
+        failed.push({
+          position,
+          message: error instanceof Error ? error.message : 'That photo could not be saved.',
+        });
+      }
+    }
+    const saved = refs.filter((ref): ref is string => Boolean(ref));
+    if (!saved.length && failed.length) {
+      throw new Error(failed[0].message || (batchError instanceof Error ? batchError.message : 'Could not save photos.'));
+    }
+    return { refs, saved, failed };
+  }
+};
+
 export const saveUserInterests = async (interests: string[]): Promise<boolean> => {
   const { data } = await requestOwnProfile<{ data: string[] }>('/interests', 'PUT', { interests });
   await updateSavedProfileCache({ vibes: data, interests: data });
@@ -267,9 +325,14 @@ export const fetchAvailableIntents = async (): Promise<CatalogItem[]> => {
   }
 
   return rememberCatalog('intents', [
-    { id: 'dating', name: 'Dating' },
     { id: 'friendship', name: 'Friendship' },
+    { id: 'someone_to_talk_to', name: 'Someone to Talk To' },
+    { id: 'gaming_partner', name: 'Gaming Partner' },
+    { id: 'study_partner', name: 'Study Partner' },
+    { id: 'activity_partner', name: 'Activity Partner' },
+    { id: 'dating', name: 'Dating' },
+    { id: 'life_partner', name: 'Life Partner' },
+    { id: 'friends_with_benefits', name: 'Friends with Benefits' },
     { id: 'networking', name: 'Networking' },
-    { id: 'just_talking', name: 'Just Talking' },
   ]);
 };

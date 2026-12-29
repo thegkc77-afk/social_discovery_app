@@ -6,7 +6,9 @@ import { useRouter } from 'expo-router';
 import { Colors } from '../../constants/theme';
 import Button from '../../components/ui/Button';
 import OnboardingHeader from '../../components/onboarding/OnboardingHeader';
-import { Users, MessageCircle, Gamepad2, BookOpen, Bike, Heart } from 'lucide-react-native';
+import {
+  Users, MessageCircle, Gamepad2, BookOpen, Bike, Heart, HeartHandshake, Sparkles,
+} from 'lucide-react-native';
 import { useOnboarding } from '../../context/OnboardingContext';
 import { fetchIntentOptions } from '../../services/matching';
 import { saveUserIntents } from '../../services/users';
@@ -14,6 +16,7 @@ import { saveUserIntents } from '../../services/users';
 const INTENT_ICONS: Record<string, typeof Users> = {
   friendship: Users, someone_to_talk_to: MessageCircle, gaming_partner: Gamepad2,
   study_partner: BookOpen, activity_partner: Bike, dating: Heart,
+  life_partner: HeartHandshake, friends_with_benefits: Sparkles,
 };
 
 export default function IntentScreen() {

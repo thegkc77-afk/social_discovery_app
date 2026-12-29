@@ -12,7 +12,7 @@ import { useOnboarding } from '../../context/OnboardingContext';
 import ProfileImage from '../../components/ui/ProfileImage';
 import { getUserCache } from '../../utils/storage';
 import { profilePhotoPreview, type ProfilePhotoInput } from '../../services/profilePhotos';
-import { saveUserPhotos } from '../../services/users';
+import { saveUserPhotosResilient } from '../../services/users';
 
 export default function PhotosScreen() {
   const router = useRouter();
@@ -21,6 +21,7 @@ export default function PhotosScreen() {
   const [loading, setLoading] = useState(false);
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState('');
+  const [failedCount, setFailedCount] = useState(0);
   const submitting = useRef(false);
 
   useEffect(() => {
@@ -37,8 +38,12 @@ export default function PhotosScreen() {
   const addedCount = images.filter(Boolean).length;
   const isValid = addedCount >= 2;
 
-  const handleSelectImage = async (index: number) => {
+  // One trip to the library for up to four photos, rather than one photo per
+  // trip. Anything already chosen keeps its place; the new ones fill the gaps.
+  const handleSelectImages = async () => {
     if (submitting.current) return;
+    const room = 4 - addedCount;
+    if (room <= 0) { setError('You already have four photos. Remove one to add another.'); return; }
     setError('');
     try {
       // On web launch inside the press gesture so browsers don't block the picker.
@@ -48,20 +53,42 @@ export default function PhotosScreen() {
       }
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images'],
-        allowsEditing: true,
-        aspect: [3, 4],
+        allowsMultipleSelection: true,
+        selectionLimit: room,
         quality: 0.8,
       });
       if (result.canceled) return;
-      const photo = result.assets[0];
-      if (photo.fileSize && photo.fileSize > 5 * 1024 * 1024) {
-        setError('Choose a photo under 5 MB.');
-        return;
+      const tooBig = result.assets.filter((asset) => asset.fileSize && asset.fileSize > 5 * 1024 * 1024);
+      const usable = result.assets
+        .filter((asset) => !(asset.fileSize && asset.fileSize > 5 * 1024 * 1024))
+        .slice(0, room);
+      setImages((prev) => {
+        const next = [...prev];
+        let cursor = 0;
+        for (let position = 0; position < next.length && cursor < usable.length; position += 1) {
+          if (!next[position]) next[position] = usable[cursor++];
+        }
+        return next;
+      });
+      if (tooBig.length) {
+        setError(`${tooBig.length === 1 ? 'One photo was' : `${tooBig.length} photos were`} skipped: each has to be under 5 MB.`);
       }
-      setImages((prev) => prev.map((current, position) => position === index ? photo : current));
     } catch {
       setError('Could not open your photo library. Try again.');
     }
+  };
+
+  // Tapping a photo makes it the main one, which is the first in the list and
+  // therefore the avatar on the profile, the cards and the chats.
+  const handleMakeMain = (index: number) => {
+    if (submitting.current || index === 0) return;
+    setError('');
+    setImages((previous) => {
+      const next = [...previous];
+      const [chosen] = next.splice(index, 1);
+      next.unshift(chosen);
+      return next.slice(0, 4);
+    });
   };
 
   const handleRemoveImage = (index: number) => {
@@ -80,9 +107,19 @@ export default function PhotosScreen() {
     setProgress(0);
     setError('');
     try {
-      const selected = images.filter((image): image is ProfilePhotoInput => image !== null);
-      const saved = await saveUserPhotos(selected, setProgress);
-      onboarding.setPhotos(saved);
+      const outcome = await saveUserPhotosResilient(images, setProgress);
+      // Whatever landed is kept on screen, so a retry only sends what is left.
+      setImages(outcome.refs);
+      if (outcome.failed.length > 0) {
+        setFailedCount(outcome.failed.length);
+        setError(
+          `${outcome.saved.length} of ${outcome.saved.length + outcome.failed.length} photos saved. `
+          + `${outcome.failed[0].message} Tap Retry to send ${outcome.failed.length === 1 ? 'it' : 'them'} again.`,
+        );
+        return;
+      }
+      setFailedCount(0);
+      onboarding.setPhotos(outcome.saved);
       router.push('/onboarding/interests');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save photos. Try again.');
@@ -131,7 +168,12 @@ export default function PhotosScreen() {
                 ]}
               >
                 {imageUri ? (
-                  <View style={styles.imageWrapper}>
+                  <Pressable
+                    onPress={() => handleMakeMain(index)}
+                    style={styles.imageWrapper}
+                    accessibilityRole="button"
+                    accessibilityLabel={isMain ? 'Main photo' : 'Make this the main photo'}
+                  >
                     <ProfileImage uri={profilePhotoPreview(imageUri)} style={styles.image} resizeMode="cover" />
                     {isMain && (
                       <View style={styles.mainBadge}>
@@ -141,13 +183,15 @@ export default function PhotosScreen() {
                     <Pressable
                       onPress={() => handleRemoveImage(index)}
                       style={styles.removeButton}
+                      accessibilityRole="button"
+                      accessibilityLabel="Remove this photo"
                     >
                       <X size={16} color={Colors.white} strokeWidth={2.5} />
                     </Pressable>
-                  </View>
+                  </Pressable>
                 ) : (
                   <Pressable
-                    onPress={() => handleSelectImage(index)}
+                    onPress={() => { void handleSelectImages(); }}
                     style={styles.emptyWrapper}
                   >
                     {isMain && (
@@ -166,18 +210,31 @@ export default function PhotosScreen() {
           })}
         </View>
 
+        {addedCount > 1 ? (
+          <Text style={styles.mainHint}>Tap any photo to make it your main photo.</Text>
+        ) : null}
+
         {/* Photo tip */}
         <View style={styles.tipsCard}>
           <Text style={styles.tipText}>
-            Tip: choose well-lit photos. You can change them later in your profile.
+            Tip: choose well-lit photos. Your main photo is the one people see first, in Explore and in chat.
           </Text>
         </View>
 
         {error ? <Text accessibilityRole="alert" style={styles.errorText}>{error}</Text> : null}
-        {loading ? <Text accessibilityLiveRegion="polite" style={styles.progressText}>{progress < 1 ? `Uploading photos… ${Math.round(progress * 100)}%` : 'Saving photos…'}</Text> : null}
+        {loading ? (
+          <View style={styles.uploadBlock}>
+            <View style={styles.uploadTrack}>
+              <View style={[styles.uploadFill, { width: `${Math.round(progress * 100)}%` }]} />
+            </View>
+            <Text accessibilityLiveRegion="polite" style={styles.progressText}>
+              {progress < 1 ? `Uploading photos… ${Math.round(progress * 100)}%` : 'Saving photos…'}
+            </Text>
+          </View>
+        ) : null}
         <Button
           onPress={handleContinue}
-          title="Continue"
+          title={failedCount > 0 ? `Retry ${failedCount === 1 ? 'that photo' : `those ${failedCount} photos`}` : 'Continue'}
           disabled={!isValid || loading}
           loading={loading}
           style={styles.submitBtn}
@@ -229,6 +286,15 @@ const styles = StyleSheet.create({
   },
   progressText: {
     color: Colors.pink,
+  },
+  uploadBlock: { gap: 8, marginBottom: 8 },
+  uploadTrack: {
+    height: 6, borderRadius: 3, backgroundColor: '#FFE4EC', overflow: 'hidden',
+  },
+  uploadFill: { height: '100%', borderRadius: 3, backgroundColor: Colors.pink },
+  mainHint: {
+    fontSize: 13, fontWeight: '600', color: Colors.textSecondary,
+    marginBottom: 14, textAlign: 'center',
   },
   grid: {
     flexDirection: 'row',

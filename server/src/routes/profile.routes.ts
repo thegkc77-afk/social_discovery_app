@@ -8,7 +8,7 @@ import { getOnboardingProgress, markOnboardingComplete } from '../services/onboa
 import { authMiddleware, AuthenticatedRequest } from '../middleware/auth.js';
 
 import profilePhotoRoutes from './profilePhotos.routes.js';
-import { normalizeIntent } from '../services/intents.js';
+import { DISCOVERY_INTENTS, normalizeIntent } from '../services/intents.js';
 import { getAge } from '../services/eligibility.js';
 import { DEFAULT_RADIUS, DISCOVERY_RADII, parseCoordinates } from '../services/geo.js';
 
@@ -148,7 +148,9 @@ router.put('/interests', authMiddleware, async (req: AuthenticatedRequest, res: 
 router.put('/intent', authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
   if (!req.user) return res.status(401).json({ success: false });
   const { intents } = req.body ?? {};
-  if (!Array.isArray(intents) || !intents.length || intents.length > 7) {
+  // Bounded by the catalog itself, so adding an intent does not silently make
+  // a full selection unsaveable.
+  if (!Array.isArray(intents) || !intents.length || intents.length > DISCOVERY_INTENTS.length) {
     return res.status(400).json({ success: false, message: 'Choose one or more supported connection intents.' });
   }
   const normalized = intents.map(normalizeIntent);

@@ -5,6 +5,8 @@ export const DISCOVERY_INTENTS = [
   { id: 'study_partner', name: 'Study Partner' },
   { id: 'activity_partner', name: 'Activity Partner' },
   { id: 'dating', name: 'Dating' },
+  { id: 'life_partner', name: 'Life Partner' },
+  { id: 'friends_with_benefits', name: 'Friends with Benefits' },
   { id: 'networking', name: 'Networking' },
 ] as const;
 
