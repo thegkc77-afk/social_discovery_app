@@ -674,6 +674,23 @@ class DatabaseStore {
     return this.getActiveUsersForDiscovery(excludeId);
   }
 
+  /**
+   * People a viewer is allowed to see, whose name or one of whose interests
+   * contains the query. It runs over the same candidate set as discovery, so a
+   * profile that is private, incomplete, inactive or blocked stays out of
+   * search results too.
+   */
+  public async searchUsers(excludeId: string, query: string, limit = 30): Promise<User[]> {
+    const needle = query.trim().toLowerCase();
+    if (!needle) return [];
+    const candidates = await this.getActiveUsersForDiscovery(excludeId);
+    return candidates
+      .filter((user) =>
+        user.name.toLowerCase().includes(needle) ||
+        user.interests.some((interest) => interest.toLowerCase().includes(needle)))
+      .slice(0, Math.max(1, Math.min(limit, 50)));
+  }
+
   /** Active Talk Now topics for a page of users, resolved in one query. */
   public async getActiveTalkNowTopics(userIds: string[]): Promise<Map<string, string>> {
     const topics = new Map<string, string>();

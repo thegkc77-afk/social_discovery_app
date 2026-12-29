@@ -1,8 +1,8 @@
 import ProfileImage from '../../components/ui/ProfileImage';
-import React, { useState, useCallback, useRef } from 'react';
+import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { View, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, RefreshControl, Dimensions, Modal, Platform, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Text } from '../../components/ui/AppText';
+import { Text, TextInput } from '../../components/ui/AppText';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Colors, Gradients } from '../../constants/theme';
@@ -18,14 +18,15 @@ import {
   Heart,
   X,
   UserX,
-  Settings,
+  Search,
   Flag,
 } from 'lucide-react-native';
-import { fetchDiscoverySnapshot, fetchIntentOptions } from '../../services/matching';
+import { fetchDiscoverySnapshot, fetchIntentOptions, searchPeople } from '../../services/matching';
 import { fetchUnreadNotificationCount, sendLike } from '../../services/likes';
 import { User } from '../../data/mockData';
 import { blockUser } from '../../services/chat';
 import ReportSheet from '../../components/ReportSheet';
+import DiscoverCard from '../../components/explore/DiscoverCard';
 
 const { width } = Dimensions.get('window');
 
@@ -114,8 +115,48 @@ export default function DiscoverScreen() {
 
   // The heart is a like now, not an open chat. A mutual like is what makes the
   // match, and the chat opens from there.
+  // Search lives in the header: the icon opens a field, the field asks the
+  // server for people by name or by vibe, and the results reuse the same card.
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchResults, setSearchResults] = useState<User[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState('');
+  const searchSeq = useRef(0);
+
+  useEffect(() => {
+    const query = searchQuery.trim();
+    if (!searchOpen || query.length < 2) {
+      setSearchResults([]);
+      setSearching(false);
+      setSearchError('');
+      return;
+    }
+    const seq = ++searchSeq.current;
+    setSearching(true);
+    setSearchError('');
+    const timer = setTimeout(() => {
+      void (async () => {
+        try {
+          const found = await searchPeople(query);
+          if (searchSeq.current === seq) setSearchResults(found);
+        } catch (error) {
+          if (searchSeq.current === seq) {
+            setSearchResults([]);
+            setSearchError(error instanceof Error ? error.message : 'Could not search right now.');
+          }
+        } finally {
+          if (searchSeq.current === seq) setSearching(false);
+        }
+      })();
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchQuery, searchOpen]);
+
+  const likeInFlight = useRef(new Set<string>());
   const handleLike = async (user: User) => {
-    if (likingId || likedIds.has(user.id)) return;
+    if (likeInFlight.current.has(user.id) || likedIds.has(user.id)) return;
+    likeInFlight.current.add(user.id);
     setLikingId(user.id);
     try {
       const result = await sendLike(user.id);
@@ -133,6 +174,7 @@ export default function DiscoverScreen() {
       if (Platform.OS === 'web') window.alert(detail);
       else Alert.alert('Like not sent', detail);
     } finally {
+      likeInFlight.current.delete(user.id);
       setLikingId('');
     }
   };
@@ -193,13 +235,39 @@ export default function DiscoverScreen() {
           </TouchableOpacity>
           <TouchableOpacity
             style={styles.settingsBtn}
-            onPress={() => router.push('/settings')}
+            onPress={() => setSearchOpen((open) => !open)}
             activeOpacity={0.8}
+            accessibilityLabel={searchOpen ? 'Close search' : 'Search people'}
           >
-            <Settings size={20} color={D.ink} />
+            {searchOpen ? <X size={20} color={D.ink} /> : <Search size={20} color={D.ink} />}
           </TouchableOpacity>
         </View>
       </View>
+
+      {/* Search field */}
+      {searchOpen ? (
+        <View style={styles.searchRow}>
+          <View style={styles.searchField}>
+            <Search size={16} color={D.muted2} />
+            <TextInput
+              style={styles.searchInput}
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+              placeholder="Search people by name or vibe"
+              placeholderTextColor={D.muted2}
+              autoFocus
+              maxLength={60}
+              returnKeyType="search"
+              accessibilityLabel="Search people by name or vibe"
+            />
+            {searchQuery.length > 0 ? (
+              <TouchableOpacity onPress={() => setSearchQuery('')} accessibilityLabel="Clear search">
+                <X size={16} color={D.muted2} />
+              </TouchableOpacity>
+            ) : null}
+          </View>
+        </View>
+      ) : null}
 
       {/* Filter Tabs */}
       <View style={styles.filterSection}>
@@ -231,8 +299,48 @@ export default function DiscoverScreen() {
         </ScrollView>
       ) : null}
 
-      {/* Main Discover Feed */}
-      {loading ? (
+      {/* Search results */}
+      {searchOpen ? (
+        searchQuery.trim().length < 2 ? (
+          <View style={styles.centerContainer}>
+            <Text style={styles.loadingText}>Type a name or a vibe to search.</Text>
+          </View>
+        ) : searching && searchResults.length === 0 ? (
+          <View style={styles.centerContainer}>
+            <ActivityIndicator size="large" color={Colors.pink} />
+            <Text style={styles.loadingText}>Searching...</Text>
+          </View>
+        ) : searchError ? (
+          <View style={styles.centerContainer}>
+            <Text style={styles.emptyTitle}>Search unavailable</Text>
+            <Text style={styles.emptySubtitle}>{searchError}</Text>
+          </View>
+        ) : searchResults.length === 0 ? (
+          <View style={styles.centerContainer}>
+            <View style={styles.emptyIconCircle}>
+              <Search size={36} color={Colors.pink} />
+            </View>
+            <Text style={styles.emptyTitle}>No one matches "{searchQuery.trim()}"</Text>
+            <Text style={styles.emptySubtitle}>Try another name, or a vibe like Music or Cricket.</Text>
+          </View>
+        ) : (
+          <ScrollView style={styles.feedScroll} contentContainerStyle={styles.feedContent} keyboardShouldPersistTaps="handled">
+            {searchResults.map((user) => (
+              <DiscoverCard
+                key={user.id}
+                user={user}
+                liked={likedIds.has(user.id)}
+                liking={likingId === user.id}
+                onOpen={() => router.push(`/people/${user.id}`)}
+                onLike={() => { void handleLike(user); }}
+                onPass={() => setSearchResults((prev) => prev.filter((item) => item.id !== user.id))}
+                onTalkNow={() => handleStartTalkNow(user.vibes && user.vibes.length > 0 ? user.vibes[0] : 'General')}
+              />
+            ))}
+            <View style={{ height: 100 }} />
+          </ScrollView>
+        )
+      ) : loading ? (
         <View style={styles.centerContainer}>
           <ActivityIndicator size="large" color={Colors.pink} />
           <Text style={styles.loadingText}>Scanning nearby vibes...</Text>
@@ -261,129 +369,18 @@ export default function DiscoverScreen() {
           contentContainerStyle={styles.feedContent}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={Colors.pink} />}
         >
-          {filteredUsers.map((user) => {
-            const displayPhoto = (user.profilePhotos && user.profilePhotos[0]) || user.avatar;
-            const primaryVibe = user.vibes && user.vibes.length > 0 ? user.vibes[0] : 'General';
-            const distanceLabel = user.distance || 'Distance unavailable';
-
-            return (
-              <View key={user.id}>
-                <TouchableOpacity
-                  style={styles.profileCard}
-                  activeOpacity={0.92}
-                  onPress={() => handleOpenProfile(user)}
-                >
-                  <View style={styles.cardImageContainer}>
-                    {displayPhoto ? (
-                      <ProfileImage uri={displayPhoto} style={styles.cardImage} resizeMode="cover" />
-                    ) : (
-                      <LinearGradient
-                        colors={Gradients.avatar}
-                        start={{ x: 0, y: 0 }}
-                        end={{ x: 1, y: 1 }}
-                        style={styles.cardImageFallback}
-                      />
-                    )}
-
-                    {/* Top badges */}
-                    <View style={styles.cardTopRow}>
-                      {user.online ? (
-                        <View style={styles.onlineBadge}>
-                          <View style={styles.onlineDot} />
-                          <Text style={styles.onlineText}>Online</Text>
-                        </View>
-                      ) : (
-                        <View />
-                      )}
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                        {likedIds.has(user.id) ? (
-                          <View style={styles.likedBadge}>
-                            <Heart size={12} color={D.pink} fill={D.pink} />
-                            <Text style={styles.likedBadgeText}>Liked</Text>
-                          </View>
-                        ) : null}
-                        <View style={styles.distanceBadge}>
-                          <Text style={styles.distanceText}>{distanceLabel}</Text>
-                        </View>
-                      </View>
-                    </View>
-
-                    {/* Dark gradient + name */}
-                    <LinearGradient
-                      colors={['rgba(26,17,25,0)', 'rgba(26,17,25,0.86)']}
-                      style={styles.cardInfoOverlay}
-                    >
-                      <View style={styles.nameRow}>
-                        <Text style={styles.userName} numberOfLines={1}>{user.name}</Text>
-                        {user.age > 0 && <Text style={styles.userAge}>, {user.age}</Text>}
-                        {user.verificationStatus === 'verified' && (
-                          <Text style={styles.verifiedTick}>  ✓</Text>
-                        )}
-                      </View>
-
-                      {user.bio ? (
-                        <Text style={styles.userBio} numberOfLines={2}>
-                          {user.bio}
-                        </Text>
-                      ) : null}
-
-                      <View style={styles.vibesContainer}>
-                        {(user.vibes || []).slice(0, 3).map((vibe, idx) => (
-                          <View key={idx} style={styles.vibeBadge}>
-                            <Text style={styles.vibeBadgeText}>{vibe}</Text>
-                          </View>
-                        ))}
-                      </View>
-                    </LinearGradient>
-                  </View>
-                </TouchableOpacity>
-
-                {/* Action row */}
-                <View style={styles.cardActionRow}>
-                  <TouchableOpacity
-                    style={styles.passBtn}
-                    onPress={() => handlePass(user.id)}
-                    activeOpacity={0.8}
-                  >
-                    <X size={26} color={Colors.textSecondary} strokeWidth={2.5} />
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={[styles.heartBtn, likedIds.has(user.id) && styles.heartBtnLiked]}
-                    onPress={() => { void handleLike(user); }}
-                    activeOpacity={0.8}
-                    accessibilityLabel={likedIds.has(user.id) ? 'Liked' : 'Like this person'}
-                  >
-                    {likedIds.has(user.id) ? (
-                      <View style={[StyleSheet.absoluteFill, styles.heartBtnLikedFill]} />
-                    ) : (
-                      <LinearGradient
-                        colors={Gradients.brand}
-                        start={{ x: 0, y: 0 }}
-                        end={{ x: 1, y: 1 }}
-                        style={StyleSheet.absoluteFill}
-                      />
-                    )}
-                    <View style={{ zIndex: 2 }}>
-                      <Heart
-                        size={32}
-                        color={likedIds.has(user.id) ? D.pink : Colors.white}
-                        fill={likedIds.has(user.id) ? D.pink : Colors.white}
-                      />
-                    </View>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={styles.talkNowBtn}
-                    onPress={() => handleStartTalkNow(primaryVibe)}
-                    activeOpacity={0.8}
-                  >
-                    <Text style={styles.talkNowText}>Talk</Text>
-                  </TouchableOpacity>
-                </View>
-              </View>
-            );
-          })}
+          {filteredUsers.map((user) => (
+            <DiscoverCard
+              key={user.id}
+              user={user}
+              liked={likedIds.has(user.id)}
+              liking={likingId === user.id}
+              onOpen={() => handleOpenProfile(user)}
+              onLike={() => { void handleLike(user); }}
+              onPass={() => handlePass(user.id)}
+              onTalkNow={() => handleStartTalkNow(user.vibes && user.vibes.length > 0 ? user.vibes[0] : 'General')}
+            />
+          ))}
           <View style={{ height: 100 }} />
         </ScrollView>
       )}
@@ -546,6 +543,12 @@ const styles = StyleSheet.create({
     alignItems: 'center', justifyContent: 'center',
     borderWidth: StyleSheet.hairlineWidth, borderColor: D.line, ...cardShadow,
   },
+  searchRow: { paddingHorizontal: 16, paddingBottom: 10 },
+  searchField: {
+    flexDirection: 'row', alignItems: 'center', gap: 8, height: 44, paddingHorizontal: 14,
+    borderRadius: R.pill, backgroundColor: D.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: D.line,
+  },
+  searchInput: { flex: 1, fontSize: 14.5, color: D.ink, paddingVertical: 0 },
   filterSection: { paddingBottom: 8 },
   filterScroll: { paddingHorizontal: 16, gap: 8 },
   filterChip: {

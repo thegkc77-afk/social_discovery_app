@@ -50,6 +50,28 @@ export const fetchDiscoverySnapshot = async (limit = 20, intent?: string, mood?:
   return { users: data.data.map((user: ApiUser) => normalizeApiUser(user)), locationRequired: Boolean(data.locationRequired), moods: Array.isArray(data.availableMoods) ? data.availableMoods : [] };
 };
 
+/** People whose name or one of whose vibes matches, from the same visible set discovery uses. */
+export const searchPeople = async (query: string): Promise<User[]> => {
+  const trimmed = query.trim();
+  if (trimmed.length < 2) return [];
+  if (DEMO_MODE) {
+    const needle = trimmed.toLowerCase();
+    return DEMO_USERS.filter((user) =>
+      (user.name || '').toLowerCase().includes(needle) ||
+      (user.vibes || []).some((vibe) => vibe.toLowerCase().includes(needle)));
+  }
+  const token = await getAccessToken();
+  if (!token) throw new Error('Sign in to search.');
+  const res = await fetchWithTimeout(`${API_BASE_URL}/users/search?q=${encodeURIComponent(trimmed)}`, {
+    headers: { Authorization: 'Bearer ' + token },
+  });
+  const data = await res.json();
+  if (!res.ok || !data.success || !Array.isArray(data.data)) {
+    throw new Error(data.message || 'Could not search right now.');
+  }
+  return data.data.map((user: ApiUser) => normalizeApiUser(user));
+};
+
 export const fetchDiscoveryFeed = async (limit = 20): Promise<User[]> => {
   try { return (await fetchDiscoverySnapshot(limit)).users; }
   catch { return []; }

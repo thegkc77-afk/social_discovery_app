@@ -4,8 +4,95 @@ import { authMiddleware, AuthenticatedRequest } from '../middleware/auth.js';
 import { normalizeIntent } from '../services/intents.js';
 import { getAge, isAdult } from '../services/eligibility.js';
 import { DEFAULT_RADIUS, distanceKm, freshCoordinates, privateDistanceLabel } from '../services/geo.js';
+import { WindowCounter } from '../lib/rateLimit.js';
 
 const router = Router();
+
+const SEARCHES_PER_MINUTE = 20;
+const MAX_SEARCH_LENGTH = 60;
+const SEARCH_RESULTS = 30;
+const searches = new WindowCounter(60_000, 5_000);
+
+/**
+ * The card Explore renders, built in one place so a search result and a
+ * discovery card cannot drift apart.
+ */
+function discoverCard(
+  user: {
+    id: string; name: string; dateOfBirth?: string | null;
+    photos: string[]; avatar?: string; interests: string[]; intents: string[];
+    bio?: string; isVerified?: boolean;
+  },
+  options: { distance: number | null; liked: boolean; activeMood?: string | null },
+) {
+  return {
+    id: user.id,
+    name: user.name,
+    age: getAge(user.dateOfBirth),
+    avatar: user.photos[0] || user.avatar || '',
+    detailImage: user.photos[1] || user.photos[0] || user.avatar || '',
+    distance: options.distance === null ? '' : privateDistanceLabel(options.distance),
+    // The saved location label ("Home, Kankarbagh") is only ever shown to its
+    // owner; other people get the coarse distance band instead.
+    location: '',
+    online: false,
+    vibes: user.interests,
+    intent: user.intents[0] ?? '',
+    connectionIntents: user.intents,
+    mood: options.activeMood ?? null,
+    bio: user.bio || '',
+    likes: 0,
+    commentsCount: 0,
+    hasLiked: options.liked,
+    liked: options.liked,
+    verificationStatus: user.isVerified ? 'verified' : 'not_started',
+    verified: Boolean(user.isVerified),
+    isAvailable: Boolean(options.activeMood),
+    messages: [],
+  };
+}
+
+/**
+ * Search people by name or by one of their interests. Visibility matches
+ * discovery: only a signed-in adult sees anyone, and private, incomplete,
+ * inactive or blocked profiles never appear. Distance does not narrow it, so a
+ * name search is not silently empty because the person lives one city over.
+ */
+router.get('/search', authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
+  const viewer = req.user;
+  if (!viewer) return res.status(401).json({ success: false });
+  if (!isAdult(viewer.dateOfBirth)) return res.status(403).json({ success: false, message: 'Complete your eligible profile first.' });
+
+  const raw = typeof req.query.q === 'string' ? req.query.q : '';
+  const query = raw.trim().replace(/\s+/g, ' ');
+  if (query.length < 2) return res.json({ success: true, query, data: [] });
+  if (query.length > MAX_SEARCH_LENGTH) {
+    return res.status(400).json({ success: false, message: `Search with up to ${MAX_SEARCH_LENGTH} characters.` });
+  }
+
+  const hits = searches.add(viewer.id);
+  if (hits.length > SEARCHES_PER_MINUTE) {
+    const retryAfterSeconds = Math.max(1, Math.ceil((hits[0] + 60_000 - Date.now()) / 1000));
+    res.setHeader('Retry-After', String(retryAfterSeconds));
+    return res.status(429).json({ success: false, message: 'Too many searches. Wait a moment and try again.', retryAfterSeconds });
+  }
+
+  const matches = await db.searchUsers(viewer.id, query, SEARCH_RESULTS);
+  const likedIds = await db.getLikedUserIds(viewer.id, matches.map((user) => user.id));
+  const origin = freshCoordinates(viewer.location);
+
+  return res.json({
+    success: true,
+    query,
+    data: matches.map((user) => {
+      const coordinates = freshCoordinates(user.location);
+      return discoverCard(user, {
+        distance: origin && coordinates ? distanceKm(origin, coordinates) : null,
+        liked: likedIds.has(user.id),
+      });
+    }),
+  });
+});
 
 router.get('/discovery', authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
   const viewer = req.user;
@@ -44,30 +131,10 @@ router.get('/discovery', authMiddleware, async (req: AuthenticatedRequest, res: 
     success: true,
     locationRequired: false,
     availableMoods,
-    data: filtered.map(({user: u, distance, activeMood}) => ({
-      id: u.id,
-      name: u.name,
-      age: getAge(u.dateOfBirth),
-      avatar: u.photos[0] || u.avatar || '',
-      detailImage: u.photos[1] || u.photos[0] || u.avatar || '',
-      distance: privateDistanceLabel(distance),
-      // The saved location label ("Home, Kankarbagh") is only ever shown to its
-      // owner; nearby people get the coarse distance band instead.
-      location: '',
-      online: false,
-      vibes: u.interests,
-      intent: u.intents[0] ?? '',
-      connectionIntents: u.intents,
-      mood: activeMood,
-      bio: u.bio || '',
-      likes: 0,
-      commentsCount: 0,
-      hasLiked: likedIds.has(u.id),
+    data: filtered.map(({user: u, distance, activeMood}) => discoverCard(u, {
+      distance,
       liked: likedIds.has(u.id),
-      verificationStatus: u.isVerified ? 'verified' : 'not_started',
-      verified: u.isVerified,
-      isAvailable: Boolean(activeMood),
-      messages: [],
+      activeMood,
     })),
   });
 });
