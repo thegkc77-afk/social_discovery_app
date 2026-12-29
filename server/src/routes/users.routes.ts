@@ -96,11 +96,16 @@ router.get('/:userId', authMiddleware, async (req: AuthenticatedRequest, res: Re
   const origin = freshCoordinates(viewer.location);
   const coordinates = freshCoordinates(target.location);
   const distance = origin && coordinates ? distanceKm(origin, coordinates) : null;
-  const [liked, likedYou, match] = await Promise.all([
+  const [liked, likedYou, match, prompts, tags] = await Promise.all([
     db.hasLiked(viewer.id, targetId),
     db.hasLiked(targetId, viewer.id),
     db.findActiveMatch(viewer.id, targetId),
+    db.getPrompts(targetId),
+    db.getProfileTags(targetId),
   ]);
+  // The same list the owner sees on their own profile: the onboarding
+  // interests plus the hobbies and gaming interests from Settings.
+  const vibes = [...new Set([...target.interests, ...tags.hobbies, ...tags.gaming])];
 
   return res.json({
     success: true,
@@ -113,7 +118,8 @@ router.get('/:userId', authMiddleware, async (req: AuthenticatedRequest, res: Re
       detailImage: target.photos[1] || target.photos[0] || target.avatar || '',
       distance: distance === null ? '' : privateDistanceLabel(distance),
       bio: target.bio || '',
-      vibes: target.interests,
+      vibes,
+      prompts,
       intent: target.intents[0] ?? '',
       connectionIntents: target.intents,
       verified: target.isVerified === true,

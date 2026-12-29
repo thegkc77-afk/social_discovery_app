@@ -15,6 +15,9 @@ import Avatar from '../../components/ui/Avatar';
 import { Settings, Camera, Plus, Edit2, LogOut, Check, X, Image as ImageIcon } from 'lucide-react-native';
 import VerifiedBadge from '../../components/ui/VerifiedBadge';
 import { fetchUserProfile, saveUserPhotos } from '../../services/users';
+import {
+  getProfileTags, getProfilePrompts, type ProfilePrompt, type ProfileTags,
+} from '../../services/settings';
 import { logoutUser } from '../../services/auth';
 import { getUserCache } from '../../utils/storage';
 import { getLocationName } from '../../utils/location';
@@ -36,6 +39,10 @@ export default function ProfileScreen() {
   const [lastPhoto, setLastPhoto] = useState<ProfilePhotoInput | null>(null);
   const photoWriteInFlight = React.useRef(false);
   const [photoModalVisible, setPhotoModalVisible] = useState(false);
+  // Hobbies, gaming interests and prompts live in their own tables and are not
+  // part of the profile payload, so the screen reads them alongside it.
+  const [tags, setTags] = useState<ProfileTags>({ hobbies: [], gaming: [] });
+  const [prompts, setPrompts] = useState<ProfilePrompt[]>([]);
   const isFocused = React.useRef(true);
   const seededFromCache = React.useRef(false);
 
@@ -48,6 +55,16 @@ export default function ProfileScreen() {
         if (cached.avatar) setProfileAvatar(cached.avatar);
         if (cached.profilePhotos) setChosenPhotos(cached.profilePhotos);
       }
+    }
+
+    try {
+      const [remoteTags, remotePrompts] = await Promise.all([getProfileTags(), getProfilePrompts()]);
+      if (isFocused.current) {
+        setTags(remoteTags);
+        setPrompts(remotePrompts);
+      }
+    } catch {
+      // The profile still renders; these two sections simply stay as they were.
     }
 
     const remote = await fetchUserProfile(undefined, 30_000);
@@ -127,7 +144,14 @@ export default function ProfileScreen() {
   const name = currentUser?.name || 'Vibe User';
   const age = currentUser?.age || 23;
   const bio = currentUser?.bio || 'Living life with good vibes ✨';
-  const vibes = currentUser?.vibes && currentUser.vibes.length > 0 ? currentUser.vibes : ['Gaming', 'Music'];
+  // One list, whatever screen it was edited on: the onboarding interests, the
+  // hobbies and the gaming interests are all "vibes" on this profile.
+  const vibeList = [...new Set(
+    [...(currentUser?.vibes || []), ...tags.hobbies, ...tags.gaming]
+      .map((value) => value.trim())
+      .filter(Boolean),
+  )];
+  const vibes = vibeList.length > 0 ? vibeList : ['Gaming', 'Music'];
   const intents = currentUser?.connectionIntents && currentUser.connectionIntents.length > 0
     ? currentUser.connectionIntents
     : [currentUser?.intent || 'Dating'];
@@ -212,6 +236,22 @@ export default function ProfileScreen() {
               </TouchableOpacity>
             </View>
           </View>
+
+          {/* Profile prompts */}
+          {prompts.length > 0 ? (
+            <TouchableOpacity onPress={openEditProfile} activeOpacity={0.8} style={styles.card}>
+              <View style={styles.cardHeader}>
+                <Text style={styles.cardTitle}>PROMPTS</Text>
+                <Edit2 size={15} color={Colors.pink} />
+              </View>
+              {prompts.map((prompt) => (
+                <View key={prompt.promptKey} style={styles.promptBlock}>
+                  <Text style={styles.promptQuestion}>{prompt.promptKey}</Text>
+                  <Text style={styles.promptAnswer}>{prompt.answer}</Text>
+                </View>
+              ))}
+            </TouchableOpacity>
+          ) : null}
 
           {/* Looking For goals */}
           <TouchableOpacity onPress={openEditProfile} activeOpacity={0.8} style={styles.card}>
@@ -328,6 +368,9 @@ const styles = StyleSheet.create({
   cardTitle: { ...T.eyebrow },
   bioText: { ...T.body },
   vibesGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  promptBlock: { marginTop: 10 },
+  promptQuestion: { ...T.caption, color: D.muted, marginBottom: 3 },
+  promptAnswer: { fontSize: 14.5, lineHeight: 20, color: D.ink },
   vibePill: { backgroundColor: D.pink50, borderRadius: R.pill, paddingHorizontal: 12, paddingVertical: 7 },
   vibePillText: { fontSize: 12.5, fontWeight: '600', color: D.pink600 },
   addVibePill: {

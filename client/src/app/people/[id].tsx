@@ -142,6 +142,18 @@ export default function PersonProfileScreen() {
                 </View>
               ) : null}
 
+              {profile.prompts?.length ? (
+                <View style={styles.sectionBox}>
+                  <Text style={styles.sectionHeading}>Prompts</Text>
+                  {profile.prompts.map((prompt) => (
+                    <View key={prompt.promptKey} style={styles.promptRow}>
+                      <Text style={styles.promptQuestion}>{prompt.promptKey}</Text>
+                      <Text style={styles.promptAnswer}>{prompt.answer}</Text>
+                    </View>
+                  ))}
+                </View>
+              ) : null}
+
               {profile.connectionIntents?.length ? (
                 <View style={styles.sectionBox}>
                   <Text style={styles.sectionHeading}>Looking For</Text>
@@ -245,6 +257,9 @@ const styles = StyleSheet.create({
   body: { paddingHorizontal: 16, paddingTop: 16, gap: 14 },
   nameRow: { flexDirection: 'row', alignItems: 'baseline', gap: 4 },
   name: { ...T.display, flexShrink: 1 },
+  promptRow: { marginTop: 10 },
+  promptQuestion: { ...T.caption, color: D.muted, marginBottom: 3 },
+  promptAnswer: { fontSize: 14.5, lineHeight: 20, color: D.ink },
   age: { fontFamily: 'Playfair', fontSize: 22, fontWeight: '600', color: D.ink2 },
   locationRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   locationText: { fontSize: 13, color: D.muted },

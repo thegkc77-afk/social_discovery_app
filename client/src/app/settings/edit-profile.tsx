@@ -14,7 +14,7 @@ import {
 import { D, R, T, card } from '../../constants/design';
 import {
   getOwnProfile, getProfileTags, getProfilePrompts, saveProfileTags, saveProfilePrompts,
-  HOBBY_OPTIONS, GAMING_OPTIONS, PROMPT_OPTIONS,
+  HOBBY_OPTIONS, GAMING_OPTIONS, PROMPT_OPTIONS, MAX_PROMPT_QUESTION_LENGTH,
   type ProfilePrompt,
 } from '../../services/settings';
 import { fetchAvailableInterests, fetchAvailableIntents, updateBasicProfile, saveUserInterests, saveUserIntents, saveUserLocation, saveUserPhotos } from '../../services/users';
@@ -49,6 +49,9 @@ export default function EditProfileScreen() {
   const [intentCatalog, setIntentCatalog] = useState<string[]>([]);
 
   const [promptPickerOpen, setPromptPickerOpen] = useState(false);
+  const [customPromptOpen, setCustomPromptOpen] = useState(false);
+  const [customPrompt, setCustomPrompt] = useState('');
+  const [customPromptError, setCustomPromptError] = useState('');
   const [locationOpen, setLocationOpen] = useState(false);
   const [manualCity, setManualCity] = useState('');
   const [locationBusy, setLocationBusy] = useState(false);
@@ -182,7 +185,11 @@ export default function EditProfileScreen() {
         })],
         ['your interests', saveUserInterests(interests)],
         ['your hobbies and gaming', saveProfileTags({ hobbies, gaming })],
-        ['your prompts', saveProfilePrompts(prompts)],
+        ['your prompts', saveProfilePrompts(
+          prompts
+            .map((prompt) => ({ promptKey: prompt.promptKey.trim(), answer: prompt.answer.trim() }))
+            .filter((prompt) => prompt.promptKey && prompt.answer),
+        )],
       ];
       if (intents.length > 0) writes.push(['what you are looking for', saveUserIntents(intents)]);
 
@@ -213,6 +220,25 @@ export default function EditProfileScreen() {
   };
 
   const availablePrompts = PROMPT_OPTIONS.filter((option) => !prompts.some((prompt) => prompt.promptKey === option));
+
+  // A question of his own: the server stores whatever question arrives as
+  // prompt_key, so this needs no separate field or endpoint.
+  const addCustomPrompt = () => {
+    const question = customPrompt.trim().replace(/\s+/g, ' ');
+    if (question.length < 3) {
+      setCustomPromptError('Write a question of at least three characters.');
+      return;
+    }
+    if (prompts.some((prompt) => prompt.promptKey.trim().toLowerCase() === question.toLowerCase())) {
+      setCustomPromptError('That prompt is already on your profile.');
+      return;
+    }
+    setPrompts([...prompts, { promptKey: question, answer: '' }]);
+    setCustomPrompt('');
+    setCustomPromptError('');
+    setCustomPromptOpen(false);
+    setPromptPickerOpen(false);
+  };
 
   return (
     <SettingsScreen title="Edit Profile" subtitle="Everything here is saved to your account, never to onboarding.">
@@ -354,7 +380,30 @@ export default function EditProfileScreen() {
                 <Text style={styles.promptOptionText}>{option}</Text>
               </TouchableOpacity>
             ))}
-            <TouchableOpacity onPress={() => setPromptPickerOpen(false)} style={styles.modalCancel}>
+            {customPromptOpen ? (
+              <View style={styles.customPromptWrap}>
+                <RNTextInput
+                  value={customPrompt}
+                  onChangeText={(text) => { setCustomPrompt(text); setCustomPromptError(''); }}
+                  style={styles.input}
+                  maxLength={MAX_PROMPT_QUESTION_LENGTH}
+                  placeholder="Write your question"
+                  placeholderTextColor={D.muted2}
+                  autoFocus
+                />
+                <Text style={styles.counter}>{customPrompt.length}/{MAX_PROMPT_QUESTION_LENGTH}</Text>
+                {customPromptError ? <Text style={styles.promptError}>{customPromptError}</Text> : null}
+                <PrimaryButton label="Add this prompt" onPress={addCustomPrompt} />
+              </View>
+            ) : (
+              <TouchableOpacity
+                style={styles.promptOption}
+                onPress={() => { setCustomPromptOpen(true); setCustomPromptError(''); }}
+              >
+                <Text style={styles.promptOptionText}>Write your own question</Text>
+              </TouchableOpacity>
+            )}
+            <TouchableOpacity onPress={() => { setPromptPickerOpen(false); setCustomPromptOpen(false); setCustomPrompt(''); setCustomPromptError(''); }} style={styles.modalCancel}>
               <Text style={styles.cancel}>Cancel</Text>
             </TouchableOpacity>
           </View>
@@ -429,6 +478,8 @@ const styles = StyleSheet.create({
   modalHint: { ...T.caption, marginVertical: 10 },
   promptOption: { paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: D.line },
   promptOptionText: { ...T.body, color: D.ink },
+  customPromptWrap: { paddingTop: 12, gap: 6 },
+  promptError: { ...T.caption, color: '#B91C1C' },
   locationButton: {
     flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12,
     borderWidth: 1.2, borderColor: D.line, borderRadius: R.md, paddingHorizontal: 14, marginTop: 6,

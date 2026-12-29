@@ -1,6 +1,7 @@
 import { API_BASE_URL } from '../config/api';
 import { getAccessToken } from '../utils/storage';
 import { fetchWithTimeout } from '../utils/http';
+import { invalidateProfileCache } from './users';
 
 /**
  * Settings API calls. Every screen in the Settings module reads and writes
@@ -60,14 +61,22 @@ export const saveDatingPreferences = async (patch: Partial<DatingPreferences>): 
 export const getProfileTags = async (): Promise<ProfileTags> =>
   (await request<{ data: ProfileTags }>('/profile/tags', 'GET')).data;
 
-export const saveProfileTags = async (patch: Partial<ProfileTags>): Promise<ProfileTags> =>
-  (await request<{ data: ProfileTags }>('/profile/tags', 'PUT', patch)).data;
+export const saveProfileTags = async (patch: Partial<ProfileTags>): Promise<ProfileTags> => {
+  const tags = (await request<{ data: ProfileTags }>('/profile/tags', 'PUT', patch)).data;
+  // The profile screen shows these next to the onboarding interests, so the
+  // copy it reads on the way back must not be the one from before the save.
+  invalidateProfileCache();
+  return tags;
+};
 
 export const getProfilePrompts = async (): Promise<ProfilePrompt[]> =>
   (await request<{ data: ProfilePrompt[] }>('/profile/prompts', 'GET')).data;
 
-export const saveProfilePrompts = async (prompts: ProfilePrompt[]): Promise<ProfilePrompt[]> =>
-  (await request<{ data: ProfilePrompt[] }>('/profile/prompts', 'PUT', { prompts })).data;
+export const saveProfilePrompts = async (prompts: ProfilePrompt[]): Promise<ProfilePrompt[]> => {
+  const saved = (await request<{ data: ProfilePrompt[] }>('/profile/prompts', 'PUT', { prompts })).data;
+  invalidateProfileCache();
+  return saved;
+};
 
 /** Emails a fresh 6-digit code to the account's own address before a deletion. */
 export const requestDeletionCode = async (): Promise<{ expiresInMinutes: number }> => {
@@ -139,13 +148,36 @@ export const GAMING_OPTIONS = [
   'Console gaming',
 ];
 
+/**
+ * Built-in prompt questions. The API serves no catalog: a prompt is whatever
+ * question the user ends up with, stored as text (prompt_key, up to 60
+ * characters), which is also why a question they write themselves needs no
+ * server change. Keep every entry inside that limit.
+ */
 export const PROMPT_OPTIONS = [
   'A perfect first date is',
   'The way to my heart is',
   'My most controversial opinion is',
   'I am looking for someone who',
   'Two truths and a lie',
+  'My go-to chai or coffee order is',
+  'The last thing that made me laugh out loud was',
+  'A Sunday well spent looks like',
+  'My favourite place in my city is',
+  'The one food I will never share is',
+  'A show I can rewatch any number of times is',
+  'My most useless talent is',
+  'The best trip I have taken so far was',
+  'Something I want to learn this year is',
+  'My friends would describe me as',
+  'The song on repeat for me right now is',
+  'A small thing that instantly makes my day is',
+  'My idea of a perfect weekend together is',
+  'The most Indian thing about me is',
 ];
+
+/** Longest question the server stores in prompt_key. */
+export const MAX_PROMPT_QUESTION_LENGTH = 60;
 
 export type OwnProfile = {
   id: string;

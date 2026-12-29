@@ -25,6 +25,7 @@ export interface IncomingLike {
 
 export interface PersonProfile extends IncomingLike {
   photos: string[];
+  prompts?: { promptKey: string; answer: string }[];
   liked: boolean;
   likedYou: boolean;
   matchId: string | null;
