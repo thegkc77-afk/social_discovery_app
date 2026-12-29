@@ -319,7 +319,14 @@ function ChatConversation({ routeId, initialMatchId, activeTopic }: {
         
         {recipient && (
           <View style={styles.headerInfo}>
-            <Avatar source={recipient.avatar} size={40} />
+            <Pressable
+              onPress={() => router.push(`/people/${recipient.id}`)}
+              accessibilityRole="button"
+              accessibilityLabel={`Open ${recipient.name}'s profile`}
+              hitSlop={6}
+            >
+              <Avatar source={recipient.avatar} size={40} />
+            </Pressable>
             <View style={styles.headerNameWrapper}>
               <View style={styles.headerNameRow}>
                 <Text style={styles.headerName} numberOfLines={1}>{recipient.name}</Text>

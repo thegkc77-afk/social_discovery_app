@@ -81,7 +81,14 @@ export default function ChatsIndexScreen() {
         style={({ pressed }) => [styles.chatRow, pressed && styles.chatRowPressed]}
       >
         {/* Presence is not tracked by the API yet, so no online dot is claimed. */}
-        <Avatar source={user?.avatar || undefined} size={56} />
+        <Pressable
+          onPress={() => user?.id && router.push(`/people/${user.id}`)}
+          accessibilityRole="button"
+          accessibilityLabel={user?.name ? `Open ${user.name}'s profile` : 'Open profile'}
+          hitSlop={4}
+        >
+          <Avatar source={user?.avatar || undefined} size={56} />
+        </Pressable>
         <View style={styles.chatDetails}>
           <View style={styles.chatHeaderRow}>
             <Text style={styles.chatName} numberOfLines={1}>{user?.name || 'VibeMatch User'}</Text>

@@ -23,12 +23,14 @@ export default function PersonProfileScreen() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [photoIndex, setPhotoIndex] = useState(0);
 
   const load = useCallback(async () => {
     if (!userId) { setError('That profile is no longer available.'); setLoading(false); return; }
     setError('');
     try {
       setProfile(await fetchPersonProfile(userId));
+      setPhotoIndex(0);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'That profile is no longer available.');
     } finally {
@@ -82,13 +84,37 @@ export default function PersonProfileScreen() {
       ) : (
         <>
           <ScrollView contentContainerStyle={styles.scroll}>
-            <ScrollView horizontal pagingEnabled showsHorizontalScrollIndicator={false} style={styles.gallery}>
-              {photos.length ? photos.map((photo, index) => (
-                <ProfileImage key={index} uri={photo} style={styles.galleryImage} resizeMode="cover" />
-              )) : (
-                <LinearGradient colors={Gradients.avatar} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.galleryImage} />
-              )}
-            </ScrollView>
+            <View style={styles.galleryWrap}>
+              <ScrollView
+                horizontal
+                pagingEnabled
+                showsHorizontalScrollIndicator={false}
+                style={styles.gallery}
+                onScroll={(event) => {
+                  const next = Math.round(event.nativeEvent.contentOffset.x / width);
+                  if (next !== photoIndex && next >= 0 && next < photos.length) setPhotoIndex(next);
+                }}
+                scrollEventThrottle={16}
+              >
+                {photos.length ? photos.map((photo, index) => (
+                  <ProfileImage key={index} uri={photo} style={styles.galleryImage} resizeMode="cover" />
+                )) : (
+                  <LinearGradient colors={Gradients.avatar} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.galleryImage} />
+                )}
+              </ScrollView>
+              {photos.length > 1 ? (
+                <>
+                  <View style={styles.galleryDots} pointerEvents="none">
+                    {photos.map((_, index) => (
+                      <View key={index} style={[styles.galleryDot, index === photoIndex && styles.galleryDotActive]} />
+                    ))}
+                  </View>
+                  <View style={styles.galleryCounter} pointerEvents="none">
+                    <Text style={styles.galleryCounterText}>{photoIndex + 1}/{photos.length}</Text>
+                  </View>
+                </>
+              ) : null}
+            </View>
 
             <View style={styles.body}>
               <View style={styles.nameRow}>
@@ -202,8 +228,20 @@ const styles = StyleSheet.create({
   errorTitle: { fontSize: 16, fontWeight: '700', color: D.ink },
   errorBody: { fontSize: 13, lineHeight: 18, color: D.muted, textAlign: 'center' },
   scroll: { paddingBottom: 110 },
+  galleryWrap: { width, height: 420 },
   gallery: { width, height: 420 },
   galleryImage: { width, height: 420 },
+  galleryDots: {
+    position: 'absolute', bottom: 12, left: 0, right: 0,
+    flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 6,
+  },
+  galleryDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.55)' },
+  galleryDotActive: { width: 18, backgroundColor: '#FFFFFF' },
+  galleryCounter: {
+    position: 'absolute', top: 12, right: 12, paddingHorizontal: 10, paddingVertical: 4,
+    borderRadius: R.pill, backgroundColor: 'rgba(26,17,25,0.55)',
+  },
+  galleryCounterText: { fontSize: 12, fontWeight: '600', color: '#FFFFFF' },
   body: { paddingHorizontal: 16, paddingTop: 16, gap: 14 },
   nameRow: { flexDirection: 'row', alignItems: 'baseline', gap: 4 },
   name: { ...T.display, flexShrink: 1 },
