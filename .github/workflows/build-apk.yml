@@ -1,13 +1,9 @@
 name: Build Android APK
 
+# Manual only: a push never starts an APK build. He decides when a build runs,
+# so nothing is queued by a commit landing on main.
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - main
-    paths:
-      - 'client/**'
-      - '.github/workflows/build-apk.yml'
 
 jobs:
   build-android-apk:
@@ -105,7 +101,7 @@ jobs:
           {
             echo "## VibeMatch Android APK Build Succeeded"
             echo ""
-            echo "- **Build Profile:** \`preview\` (internal APK, embedded JS bundle)"
-            echo "- **Android Package:** \`com.vibematch.app\`"
-            echo "- **GitHub Artifact:** \`VibeMatch-Android-APK\`"
+            echo "- **Build Profile:** `preview` (internal APK, embedded JS bundle)"
+            echo "- **Android Package:** `com.vibematch.app`"
+            echo "- **GitHub Artifact:** `VibeMatch-Android-APK`"
           } >> "$GITHUB_STEP_SUMMARY"
