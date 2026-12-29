@@ -94,7 +94,7 @@ export default function PhotosScreen() {
 
   return (
     <SafeAreaView style={styles.container}>
-      <OnboardingHeader progress={1} />
+      <OnboardingHeader progress={3 / 5} />
       <ScrollView contentContainerStyle={styles.scrollContent}>
         <View style={styles.headerTextSection}>
           <Text style={styles.title}>Add your best photos</Text>

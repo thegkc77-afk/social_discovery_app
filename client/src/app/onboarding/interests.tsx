@@ -4,6 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Text } from '../../components/ui/AppText';
 import { useRouter } from 'expo-router';
 import { safeBack } from '../../utils/navigation';
+import OnboardingHeader from '../../components/onboarding/OnboardingHeader';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
   ArrowLeft,
@@ -192,17 +193,8 @@ export default function InterestsScreen() {
     <SafeAreaView style={styles.container}>
       <StatusBar barStyle="dark-content" backgroundColor="#FFF1F5" />
 
-      {/* Top Header Row with Back Button and Skip */}
-      <View style={styles.topNavigation}>
-        <TouchableOpacity
-          onPress={() => safeBack(router, '/onboarding/photos')}
-          style={styles.backButton}
-          activeOpacity={0.8}
-          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-        >
-          <ArrowLeft size={20} color="#2A1020" strokeWidth={2.2} />
-        </TouchableOpacity>
-      </View>
+      {/* Same five-segment bar as the steps around it; the step is the fourth. */}
+      <OnboardingHeader progress={4 / 5} fallbackRoute="/onboarding/photos" />
 
       <ScrollView
         contentContainerStyle={styles.scrollContent}

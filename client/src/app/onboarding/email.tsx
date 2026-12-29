@@ -262,7 +262,7 @@ export default function EmailOnboardingScreen() {
   return (
     <SafeAreaView style={styles.container}>
       <OnboardingHeader
-        progress={3 / 5}
+        progress={1 / 5}
         // With the intro gone this is the first screen, so the email step has
         // nowhere to go back to; the code step still backs up to it.
         hideBack={step === 'input'}
