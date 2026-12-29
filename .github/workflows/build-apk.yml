@@ -101,7 +101,7 @@ jobs:
           {
             echo "## VibeMatch Android APK Build Succeeded"
             echo ""
-            echo "- **Build Profile:** `preview` (internal APK, embedded JS bundle)"
-            echo "- **Android Package:** `com.vibematch.app`"
-            echo "- **GitHub Artifact:** `VibeMatch-Android-APK`"
+            echo "- **Build Profile:** \`preview\` (internal APK, embedded JS bundle)"
+            echo "- **Android Package:** \`com.vibematch.app\`"
+            echo "- **GitHub Artifact:** \`VibeMatch-Android-APK\`"
           } >> "$GITHUB_STEP_SUMMARY"
