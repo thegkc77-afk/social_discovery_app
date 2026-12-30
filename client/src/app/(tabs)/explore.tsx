@@ -22,7 +22,7 @@ import {
   Flag,
 } from 'lucide-react-native';
 import { fetchDiscoverySnapshot, fetchIntentOptions, searchPeople } from '../../services/matching';
-import { fetchUnreadNotificationCount, sendLike } from '../../services/likes';
+import { fetchUnreadNotificationCount, removeLike, sendLike } from '../../services/likes';
 import { User } from '../../data/mockData';
 import { blockUser } from '../../services/chat';
 import ReportSheet from '../../components/ReportSheet';
@@ -187,6 +187,30 @@ export default function DiscoverScreen() {
     }
   };
 
+  // The heart is a toggle. A second tap removes the like: optimistic, so the
+  // card flips back at once, and put back the way it was if the request fails.
+  // The card itself stays where it is; only the X removes a card.
+  const handleUnlike = async (user: User) => {
+    if (likeInFlight.current.has(user.id) || !likedIds.has(user.id)) return;
+    likeInFlight.current.add(user.id);
+    const previous = new Set(likedIds);
+    setLikedIds((prev) => {
+      const next = new Set(prev);
+      next.delete(user.id);
+      return next;
+    });
+    try {
+      await removeLike(user.id);
+    } catch (error) {
+      setLikedIds(previous);
+      const detail = error instanceof Error ? error.message : 'Could not remove your like.';
+      if (Platform.OS === 'web') window.alert(detail);
+      else Alert.alert('Like not removed', detail);
+    } finally {
+      likeInFlight.current.delete(user.id);
+    }
+  };
+
   // Local-only "pass": hides the card for this session. No request is sent; it can reappear after a refresh.
   const handlePass = (userId: string) => {
     setUsers((prev) => prev.filter((u) => u.id !== userId));
@@ -341,6 +365,7 @@ export default function DiscoverScreen() {
                 liking={likingId === user.id}
                 onOpen={() => router.push(`/people/${user.id}`)}
                 onLike={() => { void handleLike(user); }}
+                onUnlike={() => { void handleUnlike(user); }}
                 onPass={() => setSearchResults((prev) => prev.filter((item) => item.id !== user.id))}
                 onTalkNow={() => handleStartTalkNow(user.vibes && user.vibes.length > 0 ? user.vibes[0] : 'General')}
               />
@@ -385,6 +410,7 @@ export default function DiscoverScreen() {
               liking={likingId === user.id}
               onOpen={() => handleOpenProfile(user)}
               onLike={() => { void handleLike(user); }}
+              onUnlike={() => { void handleUnlike(user); }}
               onPass={() => handlePass(user.id)}
               onTalkNow={() => handleStartTalkNow(user.vibes && user.vibes.length > 0 ? user.vibes[0] : 'General')}
             />
@@ -504,7 +530,7 @@ export default function DiscoverScreen() {
               </TouchableOpacity>
               <TouchableOpacity
                 style={[styles.stickyChatBtn, likedIds.has(selectedUser.id) && styles.stickyChatBtnLiked]}
-                onPress={() => { void handleLike(selectedUser); }}
+                onPress={() => { void (likedIds.has(selectedUser.id) ? handleUnlike(selectedUser) : handleLike(selectedUser)); }}
                 activeOpacity={0.8}
               >
                 <Heart

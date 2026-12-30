@@ -11,7 +11,7 @@ import ProfileImage from '../../components/ui/ProfileImage';
 import VerifiedBadge from '../../components/ui/VerifiedBadge';
 import { Colors, Gradients } from '../../constants/theme';
 import { D, R, T, cardShadow } from '../../constants/design';
-import { PersonProfile, fetchPersonProfile, sendLike } from '../../services/likes';
+import { PersonProfile, fetchPersonProfile, removeLike, sendLike } from '../../services/likes';
 
 const { width } = Dimensions.get('window');
 
@@ -42,6 +42,24 @@ export default function PersonProfileScreen() {
   }, [userId]);
 
   useFocusEffect(useCallback(() => { void load(); }, [load]));
+
+  // Tapping a profile you already liked removes the like.
+  const unlike = async () => {
+    if (!profile || busy || !profile.liked) return;
+    setBusy(true);
+    const previous = profile;
+    setProfile({ ...profile, liked: false });
+    try {
+      await removeLike(profile.id);
+    } catch (e) {
+      setProfile(previous);
+      const detail = e instanceof Error ? e.message : 'Could not remove your like.';
+      if (Platform.OS === 'web') window.alert(detail);
+      else Alert.alert('Like not removed', detail);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const likeBack = async () => {
     if (!profile || busy || profile.liked) return;
@@ -210,8 +228,8 @@ export default function PersonProfileScreen() {
             ) : (
               <Pressable
                 style={[styles.primaryBtn, profile.liked && styles.primaryBtnLiked]}
-                onPress={() => { void likeBack(); }}
-                disabled={busy || profile.liked}
+                onPress={() => { void (profile.liked ? unlike() : likeBack()); }}
+                disabled={busy}
               >
                 {busy ? (
                   <ActivityIndicator color={profile.liked ? D.pink : '#FFFFFF'} />

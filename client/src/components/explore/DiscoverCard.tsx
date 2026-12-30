@@ -32,6 +32,8 @@ interface DiscoverCardProps {
   liking: boolean;
   onOpen: () => void;
   onLike: () => void;
+  /** Removes an existing like. Omitted, the liked heart does nothing. */
+  onUnlike?: () => void;
   onPass: () => void;
   onTalkNow: () => void;
 }
@@ -39,7 +41,7 @@ interface DiscoverCardProps {
 // Eight points around the heart, so the burst reads as a ring, not a line.
 const SPARKLE_ANGLES = [0, 45, 90, 135, 180, 225, 270, 315];
 
-export default function DiscoverCard({ user, liked, liking, onOpen, onLike, onPass, onTalkNow }: DiscoverCardProps) {
+export default function DiscoverCard({ user, liked, liking, onOpen, onLike, onUnlike, onPass, onTalkNow }: DiscoverCardProps) {
   // A phone with reduced motion turned on gets the liked state, not the show.
   const [reduceMotion, setReduceMotion] = useState(false);
   useEffect(() => {
@@ -229,9 +231,9 @@ export default function DiscoverCard({ user, liked, liking, onOpen, onLike, onPa
 
         <TouchableOpacity
           style={[styles.heartBtn, liked && styles.heartBtnLiked]}
-          onPress={popLike}
+          onPress={() => { if (liked) onUnlike?.(); else popLike(); }}
           activeOpacity={0.8}
-          accessibilityLabel={liked ? 'You liked this person' : 'Like this person'}
+          accessibilityLabel={liked ? 'Remove your like' : 'Like this person'}
         >
           {liked ? (
             <View style={[StyleSheet.absoluteFill, styles.heartBtnLikedFill]} />
