@@ -50,7 +50,11 @@ export default function TalkNowScreen() {
     { id: 'tech', label: 'Technology' },
     { id: 'hobbies', label: 'Hobbies' },
     { id: 'study', label: 'Study' },
-    { id: 'general', label: 'General Interests' },
+    { id: 'food', label: 'Food & Cooking' },
+    { id: 'fitness', label: 'Fitness' },
+    // The General pool is stored as "General" on the server; this label and the
+    // old "General Interests" both normalise to it, so the pool never splits.
+    { id: 'general', label: 'General Talk' },
   ];
 
   // Animated values for pulsing waves
@@ -305,8 +309,11 @@ export default function TalkNowScreen() {
         </View>
 
         <View style={styles.topicsGrid}>
-          {topics.map((t) => {
+          {topics.map((t, index) => {
             const isSelected = selectedTopic === t.label;
+            // An odd number of chips leaves one alone on its row, so the last
+            // one takes the full width instead of sitting at half width.
+            const isWide = index === topics.length - 1 && topics.length % 2 === 1;
             return (
               <TouchableOpacity
                 key={t.id}
@@ -314,6 +321,7 @@ export default function TalkNowScreen() {
                 activeOpacity={0.8}
                 style={[
                   styles.topicCard,
+                  isWide && styles.topicCardWide,
                   isSelected ? styles.topicCardActive : styles.topicCardInactive,
                 ]}
               >
@@ -479,7 +487,7 @@ const styles = StyleSheet.create({
     marginBottom: 20,
   },
   promptTitle: {
-    fontSize: 20,
+    fontSize: 22,
     fontWeight: '800',
     color: Colors.text,
     textAlign: 'left',
@@ -496,6 +504,9 @@ const styles = StyleSheet.create({
     gap: 12,
     width: '100%',
     justifyContent: 'space-between',
+  },
+  topicCardWide: {
+    width: '100%',
   },
   topicCard: {
     width: '48%',

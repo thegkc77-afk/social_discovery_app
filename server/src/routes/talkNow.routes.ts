@@ -17,7 +17,12 @@ router.post('/join', authMiddleware, async (req: AuthenticatedRequest, res: Resp
   if (typeof topic !== 'string' || topic.trim().length > 60) {
     return res.status(400).json({ success: false, message: 'Select a valid Talk Now topic.' });
   }
-  const sanitizedTopic = topic.trim() === 'General Interests' ? 'General' : topic.trim() || 'General';
+  // The General pool is stored as "General". The label has been called both
+  // "General Interests" and "General Talk", so both normalise to it; otherwise
+  // the same pool splits into three that never see each other.
+  const GENERAL_TOPIC_LABELS = ['General Interests', 'General Talk', 'General'];
+  const trimmedTopic = topic.trim();
+  const sanitizedTopic = GENERAL_TOPIC_LABELS.includes(trimmedTopic) ? 'General' : trimmedTopic || 'General';
   if (!isAdult(req.user.dateOfBirth) || !req.user.profileVisible) {
     return res.status(403).json({ success: false, message: 'Finish your eligible profile and make it visible to find new matches.' });
   }
