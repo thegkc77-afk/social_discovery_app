@@ -35,7 +35,7 @@ export default function BottomNavBar() {
   ];
 
   return (
-    <View style={[styles.container, { paddingBottom: Math.max(14, insets.bottom + 10) }]}>
+    <View style={[styles.container, { paddingBottom: Math.max(10, insets.bottom) }]}>
       {navItems.map((item) => {
         const Icon = item.icon;
         // Check if the current route matches the tab route
@@ -50,11 +50,11 @@ export default function BottomNavBar() {
             onPress={() => router.navigate(item.route as any)}
             style={styles.navButton}
           >
-            <View style={[styles.activeDot, !isActive && { opacity: 0 }]} />
             <Icon
               size={22}
               color={isActive ? Colors.pink : Colors.textMuted}
-              strokeWidth={isActive ? 2.5 : 2}
+              strokeWidth={isActive ? 2.4 : 2}
+              fill={item.name === 'Matches' && isActive ? Colors.pink : 'none'}
             />
             <Text style={[styles.navText, isActive ? styles.activeNavText : styles.inactiveNavText]}>
               {item.name}
@@ -70,8 +70,9 @@ const styles = StyleSheet.create({
   container: {
     flexDirection: 'row',
     backgroundColor: Colors.white,
-    borderTopWidth: 0,
-    paddingTop: 8,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: Colors.border,
+    paddingTop: 6,
     justifyContent: 'space-around',
     alignItems: 'center',
     position: 'absolute',
@@ -84,19 +85,12 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    height: 56,
-  },
-  activeDot: {
-    width: 5,
-    height: 5,
-    borderRadius: 3,
-    backgroundColor: Colors.pink,
-    marginBottom: 3,
+    height: 48,
+    gap: 2,
   },
   navText: {
-    fontSize: 11,
+    fontSize: 10.5,
     fontWeight: '600',
-    marginTop: 2,
   },
   activeNavText: {
     color: Colors.pink,
