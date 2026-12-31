@@ -1,7 +1,7 @@
 import ProfileImage from '../../components/ui/ProfileImage';
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { View, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, RefreshControl, Dimensions, Modal, Platform, Alert } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text, TextInput } from '../../components/ui/AppText';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -44,6 +44,9 @@ export default function DiscoverScreen() {
   const [detailModalVisible, setDetailModalVisible] = useState(false);
   const [myLocation, setMyLocation] = useState('');
   const [reportingUser, setReportingUser] = useState<User | null>(null);
+  // Android runs edge to edge, so the profile modal's pinned action row has to
+  // clear the navigation bar or gesture area itself.
+  const insets = useSafeAreaInsets();
 
   const [locationRequired, setLocationRequired] = useState(false);
   const [feedError, setFeedError] = useState('');
@@ -457,7 +460,10 @@ export default function DiscoverScreen() {
               </View>
             </View>
 
-            <ScrollView style={styles.modalScroll} contentContainerStyle={styles.modalScrollContent}>
+            <ScrollView
+              style={styles.modalScroll}
+              contentContainerStyle={[styles.modalScrollContent, { paddingBottom: 100 + insets.bottom }]}
+            >
               {/* Photo Carousel */}
               <ScrollView horizontal pagingEnabled showsHorizontalScrollIndicator={false} style={styles.galleryScroll}>
                 {(selectedUser.profilePhotos && selectedUser.profilePhotos.length > 0
@@ -519,7 +525,7 @@ export default function DiscoverScreen() {
             </ScrollView>
 
             {/* Modal Bottom Sticky Actions */}
-            <View style={styles.modalStickyActions}>
+            <View style={[styles.modalStickyActions, { paddingBottom: 16 + insets.bottom }]}>
               <TouchableOpacity
                 style={styles.stickyTalkNowBtn}
                 onPress={() => handleStartTalkNow(selectedUser.vibes?.[0])}
