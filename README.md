@@ -240,7 +240,9 @@ That is a deliberate choice rather than a routing bug, and the reason is no long
 - rooms cannot live in process memory. `userSockets` in `server/src/socket/index.ts` is per process and two users can land on different instances, so cross-instance fan-out needs an adapter such as Redis (Upstash has a free tier);
 - a new function entry would need its own rewrite ahead of the catch-all in `server/vercel.json`.
 
-Nothing depends on the socket today: chat uses the HTTP endpoints in `client/src/services/socket.ts`, and the Talk Now waiting screen polls `GET /api/talk-now/status` every 4 seconds in `client/src/app/match.tsx`. Running real sockets is a latency decision, not a host limitation.
+Nothing depends on the socket today: chat uses the HTTP endpoints in `client/src/services/socket.ts`, and the Talk Now waiting screen polls `GET /api/talk-now/status` every 1.5 seconds while a search runs (`client/src/app/match.tsx`), stopping entirely once it is matched. Running real sockets is a latency decision, not a host limitation.
+
+One thing to watch if Talk Now gets busy: each status call also runs the session-expiry sweep (`db.expireTalkNowSessions()`), so a waiting user triggers it about 40 times a minute. That is fine at the current scale; the clean fix, when it stops being fine, is a timed sweep instead of one per request, and it is a backend change.
 
 ## Data and storage
 
