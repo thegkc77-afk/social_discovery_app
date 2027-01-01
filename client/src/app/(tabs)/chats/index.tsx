@@ -1,8 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { View, StyleSheet, FlatList, Pressable, ActivityIndicator, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Text, TextInput } from '../../../components/ui/AppText';
-import { useRouter } from 'expo-router';
+import { useRouter, useFocusEffect } from 'expo-router';
 import { Colors } from '../../../constants/theme';
 import BottomNavBar from '../../../components/ui/BottomNavBar';
 import Avatar from '../../../components/ui/Avatar';
@@ -17,27 +17,27 @@ export default function ChatsIndexScreen() {
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
 
-  useEffect(() => {
-    let isMounted = true;
-    const loadConversations = async () => {
-      try {
-        await ensureAuthenticated();
-        const data = await fetchConversations();
-        if (isMounted) {
-          setConversations(data);
+  // The tab stays mounted, so reading the list once left a new match missing
+  // until the app was restarted. It is re-read every time the tab is opened,
+  // which is when a match made elsewhere should show up here.
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      const loadConversations = async () => {
+        try {
+          await ensureAuthenticated();
+          const data = await fetchConversations();
+          if (active) setConversations(data);
+        } catch (error) {
+          console.error('[ChatsIndex] Error loading conversations:', error);
+        } finally {
+          if (active) setLoading(false);
         }
-      } catch (error) {
-        console.error('[ChatsIndex] Error loading conversations:', error);
-      } finally {
-        if (isMounted) setLoading(false);
-      }
-    };
-
-    loadConversations();
-    return () => {
-      isMounted = false;
-    };
-  }, []);
+      };
+      void loadConversations();
+      return () => { active = false; };
+    }, []),
+  );
 
   const filteredConversations = conversations.filter((c) =>
     c.otherUser?.name.toLowerCase().includes(searchQuery.toLowerCase())
