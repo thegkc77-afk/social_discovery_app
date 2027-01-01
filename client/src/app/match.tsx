@@ -245,8 +245,10 @@ export default function MatchScreen() {
         if (cancelled || !result?.success) return;
         const data = result.data;
         if (data?.matched) {
-          await acknowledgeTalkNowMatch();
-          if (cancelled) return;
+          // Show the person before acknowledging. The ack is bookkeeping, and
+          // waiting for it put a whole round trip between the match existing on
+          // the server and the screen opening. If the ack fails the next poll
+          // would repeat it, and the poll stops as soon as the status changes.
           setCurrentMatchId(data.matched.matchId);
           setMatchedUser({
             id: data.matched.userId,
@@ -266,6 +268,7 @@ export default function MatchScreen() {
             messages: [],
           } as User);
           setStatus('matched');
+          void acknowledgeTalkNowMatch();
           return;
         }
         if (data?.searching && data.session?.expiresAt) setExpiresAt(data.session.expiresAt);
@@ -276,7 +279,12 @@ export default function MatchScreen() {
     };
 
     void poll();
-    const timer = setInterval(() => { void poll(); }, 4000);
+    // 1.5s while a search is running: this interval is the whole delay between
+    // somebody joining the same topic and this screen opening the chat, and a
+    // person watching the radar reads four seconds as "it did not work". The
+    // poll stops completely once the status is no longer 'searching', so a
+    // matched or idle screen costs nothing.
+    const timer = setInterval(() => { void poll(); }, 1500);
     return () => { cancelled = true; clearInterval(timer); };
   }, [status]);
 
