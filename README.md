@@ -230,6 +230,18 @@ The chat screen subscribes in `client/src/app/chats/[id].tsx`; the Talk Now scre
 
 Sockets are only admitted for accounts with completed onboarding, and browser origins are checked against `CLIENT_ORIGIN` the same way as HTTP CORS.
 
+### Realtime on Vercel
+
+`server/api/index.mjs` is the Vercel entry point and does **not** attach Socket.IO, so `GET /socket.io/` returns 404 in the deployed app. The Socket.IO server is created only in `server/src/index.ts`, which runs on a long-lived host.
+
+That is a deliberate choice rather than a routing bug, and the reason is no longer "a serverless function cannot hold a connection". Vercel Functions serve WebSockets on all plans (generally available October 2026) with Fluid compute, and their documentation shows the Socket.IO setup: <https://vercel.com/docs/functions/websockets>. What remains true, and what running it here would need:
+
+- a connection is pinned to the function instance that accepted it and is closed when the function reaches its maximum duration (60s in `server/vercel.json`), so a client has to reconnect and re-join;
+- rooms cannot live in process memory. `userSockets` in `server/src/socket/index.ts` is per process and two users can land on different instances, so cross-instance fan-out needs an adapter such as Redis (Upstash has a free tier);
+- a new function entry would need its own rewrite ahead of the catch-all in `server/vercel.json`.
+
+Nothing depends on the socket today: chat uses the HTTP endpoints in `client/src/services/socket.ts`, and the Talk Now waiting screen polls `GET /api/talk-now/status` every 4 seconds in `client/src/app/match.tsx`. Running real sockets is a latency decision, not a host limitation.
+
 ## Data and storage
 
 - SQLite is the source of truth. The schema is created and upgraded idempotently at startup (`server/src/db/sqlite.ts`), including a one-way migration that clears previously self-asserted verified badges without touching accounts (`server/src/db/verificationMigration.ts`).
