@@ -50,6 +50,9 @@ export default function MatchScreen() {
   const [currentMatchId, setCurrentMatchId] = useState(matchId);
 
   const [status, setStatus] = useState<'searching' | 'matched' | 'expired'>(matchId ? 'matched' : 'searching');
+  // A Talk Now match opens the conversation by itself, the same way a like-match
+  // does: the point of the search is the conversation, not a screen about it.
+  const [autoOpenChat, setAutoOpenChat] = useState(false);
   const [expiresAt, setExpiresAt] = useState<string>((params.expiresAt as string) || '');
   const [secondsLeft, setSecondsLeft] = useState<number>(0);
 
@@ -268,6 +271,7 @@ export default function MatchScreen() {
             messages: [],
           } as User);
           setStatus('matched');
+          setAutoOpenChat(true);
           void acknowledgeTalkNowMatch();
           return;
         }
@@ -310,12 +314,12 @@ export default function MatchScreen() {
     });
   };
 
-  // A dating match opens the conversation by itself after a short beat. The
+  // A match opens the conversation by itself after a short beat. The
   // celebration is worth a moment, but it must not be the thing standing
-  // between two people and their first message. Only a like-match lands here
-  // with both ids, so Talk Now keeps its own screen: a match there is the
-  // result of a search, not of a like, and it has its own confirm step.
-  const openChatDirectly = Boolean(matchId && matchedUserIdParam);
+  // between two people and their first message. A like-match arrives here with
+  // both ids; a Talk Now match arrives from the poll and arms `autoOpenChat`.
+  const likeMatch = Boolean(matchId && matchedUserIdParam);
+  const openChatDirectly = likeMatch || autoOpenChat;
   useEffect(() => {
     if (!openChatDirectly || status !== 'matched') return;
     const timer = setTimeout(() => handleStartChat(), 1500);
@@ -325,7 +329,7 @@ export default function MatchScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openChatDirectly, status]);
 
-  const datingMatch = openChatDirectly;
+  const datingMatch = likeMatch;
   const partnerName = partnerCard?.name || matchedUser?.name || 'your match';
   // A dating match has no shared-interest data on this screen, so the chips
   // only appear for the Talk Now flow, which is built around a topic.
