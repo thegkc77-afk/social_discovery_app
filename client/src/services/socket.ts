@@ -223,6 +223,16 @@ export const sendStickerMessage = async (
 export const IMAGE_UPLOAD_TIMEOUT_MS = 120_000;
 
 /**
+ * How long the upload may go without a byte of progress before it is treated as
+ * dead. The two-minute total is right for a slow connection that is moving, and
+ * wrong for one that has stopped: the bubble said "sending" for the whole two
+ * minutes, which reads as the app being frozen rather than the network being
+ * gone. The stall watchdog only runs while bytes are still being written; once
+ * the body is handed over, the server's own time is the total timeout's job.
+ */
+export const IMAGE_UPLOAD_STALL_MS = 20_000;
+
+/**
  * Send a picture from the phone. The server re-encodes it before storing.
  *
  * This goes through XMLHttpRequest rather than fetch. A fetch with a FormData
@@ -250,10 +260,40 @@ export const sendChatImage = async (
     xhr.open('POST', url);
     xhr.timeout = IMAGE_UPLOAD_TIMEOUT_MS;
     xhr.setRequestHeader('Authorization', `Bearer ${token}`);
-    xhr.onerror = () => reject(new ChatHttpError(`The picture could not be uploaded${size}. Check your connection and try again.`, 0));
-    xhr.ontimeout = () => reject(new ChatHttpError(`The picture upload timed out${size}. Try again.`, 0));
-    xhr.onabort = () => reject(new ChatHttpError('The picture upload was cancelled.', 0));
+
+    let stallTimer: ReturnType<typeof setTimeout> | null = null;
+    const clearStall = () => {
+      if (stallTimer) {
+        clearTimeout(stallTimer);
+        stallTimer = null;
+      }
+    };
+    const armStall = () => {
+      clearStall();
+      stallTimer = setTimeout(() => {
+        stallTimer = null;
+        try { xhr.abort(); } catch { /* the request already finished */ }
+        reject(new ChatHttpError(`The picture upload stalled${size}. Check your connection and try again.`, 0));
+      }, IMAGE_UPLOAD_STALL_MS);
+    };
+    armStall();
+    xhr.upload.onprogress = armStall;
+    xhr.upload.onload = clearStall;
+
+    xhr.onerror = () => {
+      clearStall();
+      reject(new ChatHttpError(`The picture could not be uploaded${size}. Check your connection and try again.`, 0));
+    };
+    xhr.ontimeout = () => {
+      clearStall();
+      reject(new ChatHttpError(`The picture upload timed out${size}. Try again.`, 0));
+    };
+    xhr.onabort = () => {
+      clearStall();
+      reject(new ChatHttpError('The picture upload was cancelled.', 0));
+    };
     xhr.onload = () => {
+      clearStall();
       let payload: ChatPayload | null = null;
       try { payload = JSON.parse(xhr.responseText) as ChatPayload; } catch { payload = null; }
       if (xhr.status >= 200 && xhr.status < 300 && payload?.success && payload.data) {
