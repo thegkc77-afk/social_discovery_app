@@ -7,21 +7,19 @@ import { Image as ExpoImage } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import StickerArt from '../../components/chat/StickerArt';
-import StickerPicker from '../../components/chat/StickerPicker';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Colors, Gradients } from '../../constants/theme';
 import { D, R, T, card, cardShadow } from '../../constants/design';
 import Avatar from '../../components/ui/Avatar';
 import Button from '../../components/ui/Button';
-import { ArrowLeft, Send, MoreVertical, X, Image as ImageIcon, Smile } from 'lucide-react-native';
+import { ArrowLeft, Send, MoreVertical, X, Image as ImageIcon } from 'lucide-react-native';
 import {
   CHAT_POLL_INTERVAL_MS,
   fetchChatHistory,
   fetchChatUpdates,
   sendChatMessage,
   sendChatImage,
-  sendStickerMessage,
   startConversation,
 } from '../../services/socket';
 import { type Message } from '../../types';
@@ -144,7 +142,6 @@ function ChatConversation({ routeId, initialMatchId, activeTopic }: {
   // cancelled, and the message the long-press menu is open for.
   const [replyTarget, setReplyTarget] = useState<Message | null>(null);
   const [messageMenu, setMessageMenu] = useState<Message | null>(null);
-  const [stickerOpen, setStickerOpen] = useState(false);
   const [viewerUri, setViewerUri] = useState<string | null>(null);
   const [attachBusy, setAttachBusy] = useState(false);
   // A chat picture is private, so its request carries the same token as the
@@ -346,25 +343,6 @@ function ChatConversation({ routeId, initialMatchId, activeTopic }: {
     if (DEMO_MODE || isDemoChat) mergeMessage(item); else send(item);
   };
 
-  const sendSticker = async (stickerId: string) => {
-    setStickerOpen(false);
-    if (!peer.current) return;
-    const id = 'stk-' + Date.now() + '-' + Math.random().toString(36).slice(2);
-    const now = new Date().toISOString();
-    mergeMessage({
-      id, clientMessageId: id, sender: 'me', text: 'Sticker', createdAt: now, time: timeLabel(now),
-      kind: 'sticker', stickerId, delivery: 'pending',
-    });
-    try {
-      if (!activeMatch.current) activeMatch.current = await startConversation(peer.current);
-      const stored = await sendStickerMessage(activeMatch.current, stickerId, id);
-      if (typeof stored.seq === 'number' && stored.seq > cursorRef.current) cursorRef.current = stored.seq;
-      showMessage(stored);
-    } catch (error) {
-      setMessages((items) => items.map((other) => (other.id === id ? { ...other, delivery: 'failed' } : other)));
-      setChatError(error instanceof Error ? error.message : 'Could not send that sticker.');
-    }
-  };
 
   const pickAndSendImage = async () => {
     if (attachBusy || !peer.current) return;
@@ -604,14 +582,6 @@ function ChatConversation({ routeId, initialMatchId, activeTopic }: {
             >
               {attachBusy ? <ActivityIndicator size="small" color={D.pink600} /> : <ImageIcon size={20} color={D.pink600} />}
             </TouchableOpacity>
-            <TouchableOpacity
-              onPress={() => setStickerOpen(true)}
-              accessibilityRole="button"
-              accessibilityLabel="Send a sticker"
-              style={styles.toolBtn}
-            >
-              <Smile size={20} color={D.pink600} />
-            </TouchableOpacity>
           </View>
 
           <View style={styles.textInputWrapper}>
@@ -650,11 +620,6 @@ function ChatConversation({ routeId, initialMatchId, activeTopic }: {
         </View>
       </View>
 
-      <StickerPicker
-        visible={stickerOpen}
-        onClose={() => setStickerOpen(false)}
-        onPick={(id) => { void sendSticker(id); }}
-      />
 
       <Modal visible={!!viewerUri} transparent animationType="fade" onRequestClose={() => setViewerUri(null)}>
         <Pressable style={styles.viewerOverlay} onPress={() => setViewerUri(null)}>
