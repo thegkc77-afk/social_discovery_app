@@ -253,6 +253,12 @@ export default function EditProfileScreen() {
           <View style={styles.photoGrid}>
             {photos.map((photo, index) => (
               <View key={typeof photo === 'string' ? photo : photo.uri} style={styles.photoSlot}>
+                {/* A placeholder sits behind the picture, so a tile whose photo
+                    has not arrived yet reads as a photo slot instead of an
+                    empty box with a remove button on it. */}
+                <View style={styles.photoPlaceholder} pointerEvents="none">
+                  <Camera size={22} color={D.pink100} strokeWidth={2} />
+                </View>
                 <ProfileImage uri={typeof photo === 'string' ? photo : photo.uri} style={styles.photo} />
                 <TouchableOpacity
                   style={styles.removePhoto}
@@ -460,6 +466,10 @@ const styles = StyleSheet.create({
     backgroundColor: D.pink50, alignItems: 'center', justifyContent: 'center',
   },
   photo: { width: '100%', height: '100%' },
+  photoPlaceholder: {
+    position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
+    alignItems: 'center', justifyContent: 'center',
+  },
   addPhoto: { borderWidth: 1.4, borderStyle: 'dashed', borderColor: D.pink100 },
   addPhotoText: { ...T.caption, color: D.pink600, marginTop: 4, fontWeight: '500' },
   removePhoto: {
