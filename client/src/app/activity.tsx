@@ -120,7 +120,10 @@ export default function ActivityScreen() {
       </View>
 
       {loading ? (
-        <View style={styles.center}><ActivityIndicator color={D.pink} /></View>
+        <View style={styles.center}>
+          <ActivityIndicator color={D.pink} />
+          <Text style={styles.loadingNote}>Loading your likes and matches...</Text>
+        </View>
       ) : error ? (
         <View style={styles.center}>
           <Text style={styles.emptyTitle}>Could not load likes</Text>
@@ -179,6 +182,7 @@ const styles = StyleSheet.create({
     alignItems: 'center', justifyContent: 'center', marginBottom: 4,
   },
   emptyTitle: { fontSize: 16, fontWeight: '700', color: D.ink },
+  loadingNote: { marginTop: 10, fontSize: 12.5, color: D.muted },
   emptyBody: { fontSize: 13, lineHeight: 18, color: D.muted, textAlign: 'center' },
   retryBtn: { marginTop: 10, paddingHorizontal: 20, paddingVertical: 10, borderRadius: R.pill, backgroundColor: D.pink },
   retryText: { color: '#FFFFFF', fontWeight: '700', fontSize: 13.5 },
