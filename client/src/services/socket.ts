@@ -196,14 +196,26 @@ export const sendStickerMessage = async (
   return stored;
 };
 
-/** Uploading a picture is the one request that carries real bytes: a slow
- * mobile connection needs longer than the 30s a read is given. */
+/**
+ * Uploading a picture is the one request that carries real bytes: a slow
+ * mobile connection needs longer than the 30s a read is given, and the host
+ * refuses a body over 4.5 MB outright.
+ */
 export const IMAGE_UPLOAD_TIMEOUT_MS = 120_000;
 
-/** Send a picture from the phone. The server re-encodes it before storing. */
+/**
+ * Send a picture from the phone. The server re-encodes it before storing.
+ *
+ * This goes through XMLHttpRequest rather than fetch. A fetch with a FormData
+ * body was failing here with a bare network error that told us nothing: the
+ * host answers an oversized body by replying 413 and closing while the phone is
+ * still writing, and fetch reports that as a dead connection instead of a
+ * response. XHR surfaces the status, the timeout and the transport failure as
+ * three different outcomes, so the person sees which one it was.
+ */
 export const sendChatImage = async (
   matchId: string,
-  file: { uri: string; name: string; type: string },
+  file: { uri: string; name: string; type: string; bytes?: number },
   replyToId?: string
 ): Promise<HttpChatMessage> => {
   const token = await getAccessToken();
@@ -211,18 +223,40 @@ export const sendChatImage = async (
   const form = new FormData();
   form.append('image', { uri: file.uri, name: file.name, type: file.type } as unknown as Blob);
   if (replyToId) form.append('replyToId', replyToId);
-  const response = await fetchWithTimeout(
-    `${getApiBaseUrl()}/matches/${encodeURIComponent(matchId)}/messages/media`,
-    { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: form },
-    IMAGE_UPLOAD_TIMEOUT_MS,
-  ).catch(() => {
-    throw new ChatHttpError('Could not reach VibeMatch. Check your connection.', 0);
+  const size = file.bytes ? ` (${(file.bytes / 1_048_576).toFixed(1)} MB)` : '';
+  const url = `${getApiBaseUrl()}/matches/${encodeURIComponent(matchId)}/messages/media`;
+
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', url);
+    xhr.timeout = IMAGE_UPLOAD_TIMEOUT_MS;
+    xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+    xhr.onerror = () => reject(new ChatHttpError(`The picture could not be uploaded${size}. Check your connection and try again.`, 0));
+    xhr.ontimeout = () => reject(new ChatHttpError(`The picture upload timed out${size}. Try again.`, 0));
+    xhr.onabort = () => reject(new ChatHttpError('The picture upload was cancelled.', 0));
+    xhr.onload = () => {
+      let payload: ChatPayload | null = null;
+      try { payload = JSON.parse(xhr.responseText) as ChatPayload; } catch { payload = null; }
+      if (xhr.status >= 200 && xhr.status < 300 && payload?.success && payload.data) {
+        resolve(payload.data as HttpChatMessage);
+        return;
+      }
+      if (xhr.status === 413) {
+        reject(new ChatHttpError(`That picture is too large to send${size}. Try a smaller one.`, 413));
+        return;
+      }
+      if (xhr.status === 429) {
+        reject(new ChatHttpError('You are sending too quickly. Try again in a minute.', 429));
+        return;
+      }
+      if (xhr.status >= 500) {
+        reject(new ChatHttpError('The picture could not be saved just now. Try again in a moment.', xhr.status));
+        return;
+      }
+      reject(new ChatHttpError(payload?.message || `The picture could not be sent${size}.`, xhr.status));
+    };
+    xhr.send(form);
   });
-  const payload = (await response.json().catch(() => null)) as ChatPayload | null;
-  if (!response.ok || !payload?.success || !payload.data) {
-    throw new ChatHttpError(payload?.message || 'Could not send that picture.', response.status);
-  }
-  return payload.data as HttpChatMessage;
 };
 
 /** Existing active match with this user, or a new one. */
