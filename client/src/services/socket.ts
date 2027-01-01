@@ -196,6 +196,10 @@ export const sendStickerMessage = async (
   return stored;
 };
 
+/** Uploading a picture is the one request that carries real bytes: a slow
+ * mobile connection needs longer than the 30s a read is given. */
+export const IMAGE_UPLOAD_TIMEOUT_MS = 120_000;
+
 /** Send a picture from the phone. The server re-encodes it before storing. */
 export const sendChatImage = async (
   matchId: string,
@@ -209,7 +213,8 @@ export const sendChatImage = async (
   if (replyToId) form.append('replyToId', replyToId);
   const response = await fetchWithTimeout(
     `${getApiBaseUrl()}/matches/${encodeURIComponent(matchId)}/messages/media`,
-    { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: form }
+    { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: form },
+    IMAGE_UPLOAD_TIMEOUT_MS,
   ).catch(() => {
     throw new ChatHttpError('Could not reach VibeMatch. Check your connection.', 0);
   });

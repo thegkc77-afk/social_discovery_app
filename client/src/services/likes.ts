@@ -1,5 +1,6 @@
 import { API_BASE_URL } from '../config/api';
 import { getAccessToken } from '../utils/storage';
+import { fetchWithTimeout } from '../utils/http';
 
 export interface LikeResult {
   liked: boolean;
@@ -47,7 +48,10 @@ export interface AppNotification {
 async function authorized(path: string, init: RequestInit = {}) {
   const token = await getAccessToken();
   if (!token) throw new Error('Sign in again to continue.');
-  const response = await fetch(`${API_BASE_URL}${path}`, {
+  // A read with no deadline is a screen that spins forever when the network
+  // goes quiet. This is why the Likes & Matches list could sit on its spinner
+  // with no way out.
+  const response = await fetchWithTimeout(`${API_BASE_URL}${path}`, {
     ...init,
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...(init.headers || {}) },
   });
