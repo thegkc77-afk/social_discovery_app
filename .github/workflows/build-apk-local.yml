@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: preview
     permissions:
-      contents: read
+      contents: write
     env:
       VIBEMATCH_BUILD_ENV: preview
       EXPO_PUBLIC_API_URL: ${{ vars.EXPO_PUBLIC_API_URL }}
@@ -89,6 +89,21 @@ jobs:
           echo "apk_path=$APK" >> "$GITHUB_ENV"
           ls -lh "$APK"
           sha256sum "$APK"
+
+      - name: Publish the APK as a release asset
+        # The artifact above needs a GitHub login to download. A release asset on
+        # a public repository is a plain public link, which is what lets the APK
+        # reach him in a chat instead of through the Actions UI.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="apk-$(date -u +%Y%m%d-%H%M%S)"
+          gh release create "$TAG" "$apk_path" \
+            --title "VibeMatch APK $TAG" \
+            --notes "Built from ${{ github.sha }} by the local APK workflow." \
+            --repo "${{ github.repository }}"
+          echo "release_tag=$TAG" >> "$GITHUB_ENV"
 
       - name: Upload VibeMatch-Android-APK artifact
         uses: actions/upload-artifact@v4
