@@ -27,6 +27,7 @@ import { User } from '../../data/mockData';
 import { blockUser } from '../../services/chat';
 import ReportSheet from '../../components/ReportSheet';
 import DiscoverCard from '../../components/explore/DiscoverCard';
+import { useAppResumeRefresh } from '../../hooks/use-app-resume';
 
 const { width } = Dimensions.get('window');
 
@@ -83,6 +84,10 @@ export default function DiscoverScreen() {
   }, [activeFilter, activeMood]);
 
   useFocusEffect(useCallback(() => { void loadFeed(); return () => { ++discoveryRequest.current; }; }, [loadFeed]));
+
+  // Back from a locked screen or a dead connection: fetch again and let the
+  // socket reconnect instead of leaving the feed as it was until a tap.
+  useAppResumeRefresh(() => { void loadFeed(); });
 
   // The badge on the header heart: likes and matches the person has not opened yet.
   useFocusEffect(useCallback(() => {
