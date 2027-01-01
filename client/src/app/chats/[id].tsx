@@ -5,6 +5,7 @@ import { Text, TextInput } from '../../components/ui/AppText';
 import EmojiText, { hasEmoji, emojiLineHeight } from '../../components/ui/EmojiText';
 import { Image as ExpoImage } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
+import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import StickerArt from '../../components/chat/StickerArt';
 import StickerPicker from '../../components/chat/StickerPicker';
 import { useRouter, useLocalSearchParams } from 'expo-router';
@@ -43,6 +44,36 @@ import { safeBack, useSafeHardwareBack } from '../../utils/navigation';
 import { useKeyboardHeight } from '../../hooks/use-keyboard-height';
 
 const timeLabel = (date: string) => new Date(date).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+/**
+ * Shrink a picked photo before it is uploaded.
+ *
+ * A phone camera file is routinely several megabytes, and a send that big on
+ * mobile data was being cut off at the network layer and reported as "could not
+ * reach VibeMatch". A 1440px JPEG keeps the picture readable and the upload
+ * small enough to finish.
+ */
+async function prepareChatImage(asset: ImagePicker.ImagePickerAsset) {
+  const fallback = {
+    uri: asset.uri,
+    name: asset.fileName || `photo-${Date.now()}.jpg`,
+    type: asset.mimeType || 'image/jpeg',
+  };
+  try {
+    const context = ImageManipulator.manipulate(asset.uri);
+    const width = asset.width || 0;
+    const height = asset.height || 0;
+    if (Math.max(width, height) > 1440) {
+      if (width >= height) context.resize({ width: 1440 });
+      else context.resize({ height: 1440 });
+    }
+    const rendered = await context.renderAsync();
+    const saved = await rendered.saveAsync({ compress: 0.7, format: SaveFormat.JPEG });
+    return { uri: saved.uri, name: `photo-${Date.now()}.jpg`, type: 'image/jpeg' };
+  } catch {
+    return fallback;
+  }
+}
 
 export default function ChatRoomScreen() {
   const { id, topic, matchId } = useLocalSearchParams();
@@ -341,11 +372,7 @@ function ChatConversation({ routeId, initialMatchId, activeTopic }: {
         kind: 'image', imageUri: asset.uri, delivery: 'pending',
       });
       if (!activeMatch.current) activeMatch.current = await startConversation(peer.current);
-      const stored = await sendChatImage(activeMatch.current, {
-        uri: asset.uri,
-        name: asset.fileName || `photo-${Date.now()}.jpg`,
-        type: asset.mimeType || 'image/jpeg',
-      });
+      const stored = await sendChatImage(activeMatch.current, await prepareChatImage(asset));
       if (typeof stored.seq === 'number' && stored.seq > cursorRef.current) cursorRef.current = stored.seq;
       showMessage(stored);
     } catch (error) {
@@ -387,7 +414,8 @@ function ChatConversation({ routeId, initialMatchId, activeTopic }: {
             <StickerArt id={item.stickerId || 'heart-sparkle'} size={124} />
           </Pressable>
           <Text style={[styles.timeText, isMe ? styles.myTimeText : styles.theirTimeText]}>
-            {item.time}{isMe && item.delivery ? ' · ' + item.delivery : ''}
+            {item.time}
+            {isMe && item.delivery === 'pending' ? ' · sending' : isMe && item.delivery === 'failed' ? ' · not sent' : ''}
           </Text>
         </View>
       );
@@ -448,7 +476,8 @@ function ChatConversation({ routeId, initialMatchId, activeTopic }: {
           )}
         </Pressable>
         <Text style={[styles.timeText, isMe ? styles.myTimeText : styles.theirTimeText]}>
-          {item.time}{isMe && item.delivery ? ' · ' + item.delivery : ''}
+          {item.time}
+          {isMe && item.delivery === 'pending' ? ' · sending' : isMe && item.delivery === 'failed' ? ' · not sent' : ''}
         </Text>
         {item.delivery === 'failed' ? (
           <TouchableOpacity onPress={() => send(item)}>
@@ -523,7 +552,9 @@ function ChatConversation({ routeId, initialMatchId, activeTopic }: {
           </View>
         )}
 
-        {chatError ? <Text accessibilityRole="alert" style={{ paddingHorizontal: 18 }}>{chatError}</Text> : null}
+        {chatError ? (
+          <Text accessibilityRole="alert" style={styles.chatErrorText}>{chatError}</Text>
+        ) : null}
 
         {/* Input area */}
         <View style={[styles.inputArea, { paddingBottom: composerBottomPad }]}>
@@ -761,7 +792,11 @@ const styles = StyleSheet.create({
   replyStripClose: { padding: 6, marginLeft: 4 },
   myBubbleText: { color: D.ink },
   theirBubbleText: { color: D.ink },
-  timeText: { fontSize: 10.5, lineHeight: 14, color: D.muted2, marginTop: 4, marginHorizontal: 2 },
+  timeText: { fontSize: 11, lineHeight: 15, color: D.muted2, marginTop: 4, marginHorizontal: 2 },
+  chatErrorText: {
+    marginHorizontal: 16, marginBottom: 8, paddingHorizontal: 12, paddingVertical: 9,
+    borderRadius: R.md, backgroundColor: '#FDECEC', color: '#9D174D', fontSize: 12.5, lineHeight: 17,
+  },
   myTimeText: { textAlign: 'right' },
   theirTimeText: { textAlign: 'left' },
   retryText: { fontSize: 11, fontWeight: '600', color: D.pink600, marginTop: 2 },
