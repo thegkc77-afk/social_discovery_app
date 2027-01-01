@@ -12,6 +12,7 @@ import VerifiedBadge from '../../components/ui/VerifiedBadge';
 import { Colors, Gradients } from '../../constants/theme';
 import { D, R, T, cardShadow } from '../../constants/design';
 import { PersonProfile, fetchPersonProfile, removeLike, sendLike } from '../../services/likes';
+import { useAppResumeRefresh } from '../../hooks/use-app-resume';
 
 const { width } = Dimensions.get('window');
 
@@ -42,6 +43,9 @@ export default function PersonProfileScreen() {
   }, [userId]);
 
   useFocusEffect(useCallback(() => { void load(); }, [load]));
+
+  // Back from a locked screen or a dead connection: fetch the profile again.
+  useAppResumeRefresh(() => { void load(); });
 
   // Tapping a profile you already liked removes the like.
   const unlike = async () => {
