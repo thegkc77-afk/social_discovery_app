@@ -1,10 +1,22 @@
 import React from 'react';
-import { View, StyleSheet, Pressable } from 'react-native';
+import { View, StyleSheet, Pressable, Platform } from 'react-native';
 import { Text } from './AppText';
 import { useRouter, usePathname } from 'expo-router';
 import { Compass, Heart, MessageSquare, User } from 'lucide-react-native';
 import { Colors } from '../../constants/theme';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+/**
+ * One bar, one icon family, one active rule.
+ *
+ * Every tab uses the same lucide outline at the same size and stroke weight,
+ * and every tab says "selected" the same way: the icon fills and both the icon
+ * and the label turn pink. Before this, Matches filled, Chats only changed its
+ * outline colour and Explore drew a filled circle with a white glyph, so three
+ * tabs looked selected in three different ways and the Chats tab looked dead.
+ */
+const ICON_SIZE = 22;
+const ICON_STROKE = 2;
 
 export default function BottomNavBar() {
   const router = useRouter();
@@ -12,33 +24,21 @@ export default function BottomNavBar() {
   const insets = useSafeAreaInsets();
 
   const navItems = [
-    {
-      name: 'Explore',
-      route: '/explore',
-      icon: Compass,
-    },
-    {
-      name: 'Matches',
-      route: '/talk-now',
-      icon: Heart,
-    },
-    {
-      name: 'Chats',
-      route: '/chats',
-      icon: MessageSquare,
-    },
-    {
-      name: 'Profile',
-      route: '/profile',
-      icon: User,
-    },
+    { name: 'Explore', route: '/explore', icon: Compass },
+    { name: 'Matches', route: '/talk-now', icon: Heart },
+    { name: 'Chats', route: '/chats', icon: MessageSquare },
+    { name: 'Profile', route: '/profile', icon: User },
   ];
 
+  // Android runs edge to edge, so the bar has to clear the navigation bar or
+  // gesture area itself. The inset is the real value; the floor covers builds
+  // that report zero for it, which left the labels sitting on the nav bar.
+  const bottomPad = Math.max(insets.bottom, Platform.OS === 'android' ? 18 : 10);
+
   return (
-    <View style={[styles.container, { paddingBottom: Math.max(10, insets.bottom) }]}>
+    <View style={[styles.container, { paddingBottom: bottomPad }]}>
       {navItems.map((item) => {
         const Icon = item.icon;
-        // Check if the current route matches the tab route
         const isActive = (pathname || '').startsWith(item.route);
 
         return (
@@ -49,12 +49,15 @@ export default function BottomNavBar() {
             // refire all of its requests.
             onPress={() => router.navigate(item.route as any)}
             style={styles.navButton}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: isActive }}
+            accessibilityLabel={item.name}
           >
             <Icon
-              size={22}
+              size={ICON_SIZE}
               color={isActive ? Colors.pink : Colors.textMuted}
-              strokeWidth={isActive ? 2.4 : 2}
-              fill={item.name === 'Matches' && isActive ? Colors.pink : 'none'}
+              strokeWidth={ICON_STROKE}
+              fill={isActive ? Colors.pink : 'none'}
             />
             <Text style={[styles.navText, isActive ? styles.activeNavText : styles.inactiveNavText]}>
               {item.name}
@@ -86,7 +89,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     height: 48,
-    gap: 2,
+    gap: 3,
   },
   navText: {
     fontSize: 10.5,
