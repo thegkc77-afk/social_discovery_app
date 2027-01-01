@@ -48,32 +48,49 @@ const timeLabel = (date: string) => new Date(date).toLocaleTimeString([], { hour
 /**
  * Shrink a picked photo before it is uploaded.
  *
- * A phone camera file is routinely several megabytes, and a send that big on
- * mobile data was being cut off at the network layer and reported as "could not
- * reach VibeMatch". A 1440px JPEG keeps the picture readable and the upload
- * small enough to finish.
+ * The backend runs on a host that refuses any request body over 4.5 MB, and it
+ * answers that by closing the connection mid-upload, which on the phone reads
+ * as "could not reach VibeMatch" rather than "too large". A camera file is
+ * routinely several megabytes, so the picture is re-encoded down to a budget
+ * that cannot hit that wall, trying smaller renders until one fits.
  */
+const CHAT_IMAGE_BUDGET_BYTES = 1_200_000;
+const CHAT_IMAGE_STEPS = [
+  { side: 1440, quality: 0.7 },
+  { side: 1280, quality: 0.6 },
+  { side: 1024, quality: 0.5 },
+  { side: 800, quality: 0.45 },
+];
+
 async function prepareChatImage(asset: ImagePicker.ImagePickerAsset) {
-  const fallback = {
+  let smallest = {
     uri: asset.uri,
     name: asset.fileName || `photo-${Date.now()}.jpg`,
     type: asset.mimeType || 'image/jpeg',
+    bytes: asset.fileSize || 0,
   };
   try {
-    const context = ImageManipulator.manipulate(asset.uri);
-    const width = asset.width || 0;
-    const height = asset.height || 0;
-    if (Math.max(width, height) > 1440) {
-      if (width >= height) context.resize({ width: 1440 });
-      else context.resize({ height: 1440 });
+    for (const step of CHAT_IMAGE_STEPS) {
+      const context = ImageManipulator.manipulate(asset.uri);
+      const width = asset.width || 0;
+      const height = asset.height || 0;
+      if (width >= height) context.resize({ width: Math.min(step.side, width || step.side) });
+      else context.resize({ height: Math.min(step.side, height || step.side) });
+      const rendered = await context.renderAsync();
+      // base64 is the only size the manipulator reports; it is small at this
+      // budget and it lets the upload stop as soon as the picture fits.
+      const saved = await rendered.saveAsync({ compress: step.quality, format: SaveFormat.JPEG, base64: true });
+      const bytes = Math.floor(((saved.base64?.length ?? 0) * 3) / 4);
+      const candidate = { uri: saved.uri, name: `photo-${Date.now()}.jpg`, type: 'image/jpeg', bytes };
+      if (!smallest.bytes || bytes < smallest.bytes) smallest = candidate;
+      if (bytes > 0 && bytes <= CHAT_IMAGE_BUDGET_BYTES) return candidate;
     }
-    const rendered = await context.renderAsync();
-    const saved = await rendered.saveAsync({ compress: 0.7, format: SaveFormat.JPEG });
-    return { uri: saved.uri, name: `photo-${Date.now()}.jpg`, type: 'image/jpeg' };
   } catch {
-    return fallback;
+    // Fall through to whatever was produced, or to the picked file itself.
   }
+  return smallest;
 }
+
 
 export default function ChatRoomScreen() {
   const { id, topic, matchId } = useLocalSearchParams();
