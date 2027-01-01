@@ -54,6 +54,10 @@ export default function DiscoverScreen() {
   const [likedIds, setLikedIds] = useState<Set<string>>(new Set());
   const [likingId, setLikingId] = useState('');
   const [unreadLikes, setUnreadLikes] = useState(0);
+  // Cards he has already answered in this session, liked or passed. The server
+  // keeps returning a liked profile (it only flags the like), so the feed has
+  // to remember locally which people have had their answer.
+  const dismissed = useRef(new Set<string>());
   const loadFeed = useCallback(async () => {
     const requestId = ++discoveryRequest.current;
     setFeedError('');
@@ -63,7 +67,7 @@ export default function DiscoverScreen() {
         getUserCache(), fetchIntentOptions().catch(() => null),
       ]);
       if (requestId !== discoveryRequest.current) return;
-      setUsers(result.users);
+      setUsers(result.users.filter((user) => !dismissed.current.has(user.id)));
       setLikedIds(new Set(result.users.filter((user) => user.liked).map((user) => user.id)));
       setMoods(result.moods);
       if (options) setIntentOptions(options);
@@ -157,6 +161,21 @@ export default function DiscoverScreen() {
   }, [searchQuery, searchOpen]);
 
   const likeInFlight = useRef(new Set<string>());
+
+  /**
+   * Take an answered card out of the feed once its animation has played. A
+   * like used to leave the same profile on screen with a filled heart, so the
+   * feed never moved on; now it does, and the like state still shows for the
+   * moment the card is leaving.
+   */
+  const dismissAfterAnimation = (userId: string) => {
+    dismissed.current.add(userId);
+    setTimeout(() => {
+      setUsers((prev) => prev.filter((item) => item.id !== userId));
+      setSearchResults((prev) => prev.filter((item) => item.id !== userId));
+    }, 700);
+  };
+
   const handleLike = async (user: User) => {
     if (likeInFlight.current.has(user.id) || likedIds.has(user.id)) return;
     likeInFlight.current.add(user.id);
@@ -179,7 +198,10 @@ export default function DiscoverScreen() {
             avatar: user.avatar || '',
           },
         });
+        return;
       }
+      // A one-way like leaves the feed: the next person comes up.
+      dismissAfterAnimation(user.id);
     } catch (error) {
       const detail = error instanceof Error ? error.message : 'Could not send your like.';
       if (Platform.OS === 'web') window.alert(detail);
@@ -216,6 +238,7 @@ export default function DiscoverScreen() {
 
   // Local-only "pass": hides the card for this session. No request is sent; it can reappear after a refresh.
   const handlePass = (userId: string) => {
+    dismissed.current.add(userId);
     setUsers((prev) => prev.filter((u) => u.id !== userId));
   };
 
@@ -477,15 +500,19 @@ export default function DiscoverScreen() {
               {/* Bio & Details */}
               <View style={styles.modalDetails}>
                 <View style={styles.modalNameRow}>
-                  <Text style={styles.modalName} numberOfLines={1}>{selectedUser.name}</Text>
-                  {selectedUser.age > 0 && <Text style={styles.modalAge}>, {selectedUser.age}</Text>}
+                  <Text style={styles.modalName} numberOfLines={1}>
+                    {selectedUser.name}
+                    {selectedUser.age > 0 ? <Text style={styles.modalAge}>, {selectedUser.age}</Text> : null}
+                  </Text>
                   {selectedUser.verificationStatus === 'verified' && <VerifiedBadge size={18} />}
                 </View>
 
                 <View style={styles.locationBadgeRow}>
                   <MapPin size={15} color={Colors.pink} />
+                  {/* Only what is known: the distance, and the place when there
+                      is one. It used to read "1 km • Location unavailable". */}
                   <Text style={styles.locationBadgeText}>
-                    {selectedUser.distance || 'Nearby'} • {formatLocationName(selectedUser.location)}
+                    {[selectedUser.distance, getLocationName(selectedUser.location)].filter(Boolean).join(' • ') || 'Nearby'}
                   </Text>
                 </View>
 
@@ -677,8 +704,7 @@ const styles = StyleSheet.create({
   galleryImage: { width: width, height: 380 },
   modalDetails: { padding: 20 },
   modalNameRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  modalName: { ...T.title, flexShrink: 1 },
-  modalAge: { fontSize: 18, fontWeight: '500', color: D.muted },
+  modalName: { ...T.title, flexShrink: 1 },  modalAge: { fontSize: 18, fontWeight: '500', color: D.muted },
   locationBadgeRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 6 },
   locationBadgeText: { ...T.small },
   sectionBox: { marginTop: 20 },

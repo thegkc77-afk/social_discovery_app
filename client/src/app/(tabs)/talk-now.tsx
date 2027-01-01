@@ -1,17 +1,16 @@
-import React, { useCallback, useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { View, StyleSheet, Pressable, ScrollView, Animated, TouchableOpacity, Platform, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Text } from '../../components/ui/AppText';
-import { useRouter, useLocalSearchParams, useFocusEffect } from 'expo-router';
+import { useRouter, useLocalSearchParams } from 'expo-router';
 import { Colors } from '../../constants/theme';
 import BottomNavBar from '../../components/ui/BottomNavBar';
-import { Heart, Zap, Check } from 'lucide-react-native';
+import { Zap, Check } from 'lucide-react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 
 import { connectSocket } from '../../services/socket';
 import { ensureAuthenticated } from '../../services/auth';
 import { cancelTalkNowSession, joinTalkNow } from '../../services/talkNow';
-import { fetchUnreadNotificationCount } from '../../services/likes';
 
 export default function TalkNowScreen() {
   const router = useRouter();
@@ -26,20 +25,6 @@ export default function TalkNowScreen() {
   const [matchError, setMatchError] = useState('');
   const [locationRequired, setLocationRequired] = useState(false);
   const [isSearching, setIsSearching] = useState(false);
-  const [unreadActivity, setUnreadActivity] = useState(0);
-
-  // The heart in this header is the same control as the one on Explore, so it
-  // has to say the same thing: how many likes and matches are waiting. It used
-  // to show a dot permanently, which told him nothing.
-  useFocusEffect(
-    useCallback(() => {
-      let active = true;
-      fetchUnreadNotificationCount()
-        .then((count) => { if (active) setUnreadActivity(count); })
-        .catch(() => undefined);
-      return () => { active = false; };
-    }, []),
-  );
 
   const topics = [
     { id: 'gaming', label: 'Gaming' },
@@ -56,6 +41,12 @@ export default function TalkNowScreen() {
     // old "General Interests" both normalise to it, so the pool never splits.
     { id: 'general', label: 'General Talk' },
   ];
+
+  // A topic arrives either as an id ('general') or as the label Explore sends
+  // ('General'), and the pill used to print whichever one it got.
+  const selectedTopicLabel = topics.find((option) => option.id === selectedTopic)?.label
+    || topics.find((option) => option.label === selectedTopic)?.label
+    || selectedTopic;
 
   // Animated values for pulsing waves
   const [pulse1] = useState(() => new Animated.Value(1));
@@ -232,19 +223,8 @@ export default function TalkNowScreen() {
             <Text style={styles.matchText}>Match</Text>
           </View>
         </View>
-
-        <TouchableOpacity
-          // Same destination as the heart on Explore: the likes and matches
-          // list. It used to open the chats list, which dropped him into a
-          // conversation instead of showing who had liked or matched him.
-          onPress={() => router.push('/activity')}
-          style={styles.notificationBtn}
-          activeOpacity={0.7}
-          accessibilityLabel={unreadActivity > 0 ? `Likes and matches, ${unreadActivity} new` : 'Likes and matches'}
-        >
-          <Heart size={20} color={Colors.text} />
-          {unreadActivity > 0 ? <View style={styles.notificationDot} /> : null}
-        </TouchableOpacity>
+        {/* The likes and matches heart lives on Explore only. Two of them, in
+            two headers, said the same thing twice. */}
       </View>
 
       <ScrollView contentContainerStyle={styles.scrollContent}>
@@ -296,8 +276,8 @@ export default function TalkNowScreen() {
         <View style={styles.topicSelectedSection}>
           <Text style={styles.talkingAboutLabel}>Talking about...</Text>
           <View style={styles.selectedPillContainer}>
-            <Text style={styles.selectedPillText}>
-              {topics.find((option) => option.id === selectedTopic)?.label || selectedTopic}
+            <Text style={styles.selectedPillText} numberOfLines={1}>
+              {selectedTopicLabel}
             </Text>
           </View>
         </View>
@@ -476,11 +456,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 14,
+    maxWidth: '65%',
   },
   selectedPillText: {
     color: Colors.pink,
     fontWeight: '700',
     fontSize: 14,
+    flexShrink: 1,
   },
   promptSection: {
     width: '100%',
