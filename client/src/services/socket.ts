@@ -71,6 +71,25 @@ export const disconnectSocket = (): void => {
 };
 
 /**
+ * Puts the connection back after the app was away.
+ *
+ * socket.io-client stops for good once `reconnectionAttempts` runs out (10 here,
+ * about fifteen seconds of trying), and nothing re-arms it: a phone that came
+ * back from a dead patch stayed offline until the app was restarted, and the
+ * screen it came back to kept showing what it had. A disconnected socket that
+ * is connected again starts a fresh manager with a fresh attempt budget.
+ */
+export const resumeSocket = async (): Promise<void> => {
+  if (DEMO_MODE) return;
+  if (socketInstance && !socketInstance.connected) {
+    socketInstance.disconnect();
+    socketInstance.connect();
+    return;
+  }
+  await connectSocket();
+};
+
+/**
  * Chat over plain HTTP.
  *
  * A serverless deployment cannot hold a Socket.IO connection open, so the chat

@@ -1,5 +1,6 @@
 import { getApiBaseUrl } from '../config/api';
 import { getAccessToken } from '../utils/storage';
+import { fetchWithTimeout } from '../utils/http';
 
 export type DiscoveryPreferences = { profileVisible: boolean; discoveryRadiusKm: number; activeStatus: boolean };
 
@@ -19,7 +20,7 @@ export async function getDiscoveryPreferences(updates?: Partial<DiscoveryPrefere
 export async function clearDiscoveryLocation(): Promise<void> {
   const token = await getAccessToken();
   if (!token) throw new Error('Sign in to change location settings.');
-  const res = await fetch(`${getApiBaseUrl()}/profile/location`, {
+  const res = await fetchWithTimeout(`${getApiBaseUrl()}/profile/location`, {
     method: 'DELETE', headers: { Authorization: `Bearer ${token}` },
   });
   if (!res.ok) throw new Error('Could not clear your location.');

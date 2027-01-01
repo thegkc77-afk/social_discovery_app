@@ -1,5 +1,6 @@
 import { API_BASE_URL, getApiBaseUrl } from '../config/api';
 import { getAccessToken } from '../utils/storage';
+import { fetchWithTimeout } from '../utils/http';
 
 /**
  * Deletes the signed-in account and everything attached to it. The server
@@ -8,7 +9,7 @@ import { getAccessToken } from '../utils/storage';
 export async function deleteAccount(): Promise<void> {
   const token = await getAccessToken();
   if (!token) throw new Error('Sign in again to delete your account.');
-  const response = await fetch(`${API_BASE_URL}/profile/account`, {
+  const response = await fetchWithTimeout(`${API_BASE_URL}/profile/account`, {
     method: 'DELETE',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ confirm: 'DELETE' }),

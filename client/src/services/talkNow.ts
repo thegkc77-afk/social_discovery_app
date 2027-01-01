@@ -2,6 +2,7 @@ import { API_BASE_URL } from '../config/api';
 import { DEMO_MODE } from '../config/demo';
 import { DEMO_USERS } from '../data/demoData';
 import { getAccessToken } from '../utils/storage';
+import { fetchWithTimeout } from '../utils/http';
 
 export const joinTalkNow = async (topic: string) => {
   if (DEMO_MODE) {
@@ -56,7 +57,7 @@ export const joinGeneralPool = async () => {
 export const cancelTalkNowSession = async () => {
   try {
     const token = await getAccessToken();
-    const res = await fetch(`${API_BASE_URL}/talk-now/leave`, {
+    const res = await fetchWithTimeout(`${API_BASE_URL}/talk-now/leave`, {
       method: 'DELETE',
       headers: {
         'Authorization': `Bearer ${token}`
