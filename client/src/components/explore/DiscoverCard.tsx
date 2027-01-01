@@ -230,26 +230,29 @@ export default function DiscoverCard({ user, liked, liking, onOpen, onLike, onUn
         </TouchableOpacity>
 
         <TouchableOpacity
-          style={[styles.heartBtn, liked && styles.heartBtnLiked]}
+          style={styles.heartBtn}
           onPress={() => { if (liked) onUnlike?.(); else popLike(); }}
           activeOpacity={0.8}
+          accessibilityRole="button"
+          accessibilityState={{ selected: liked }}
           accessibilityLabel={liked ? 'Remove your like' : 'Like this person'}
         >
-          {liked ? (
-            <View style={[StyleSheet.absoluteFill, styles.heartBtnLikedFill]} />
-          ) : (
-            <LinearGradient
-              colors={Gradients.brand}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              style={StyleSheet.absoluteFill}
-            />
-          )}
+          {/* The button keeps its shape, its size and its place whether or not
+              the like is on: only the heart inside changes between an outline
+              and a filled heart. Swapping the whole button for a pale one made
+              it read as though it had disappeared. */}
+          <LinearGradient
+            colors={Gradients.brand}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={StyleSheet.absoluteFill}
+          />
           <View style={{ zIndex: 2 }}>
             <Heart
               size={32}
-              color={liked ? D.pink : Colors.white}
-              fill={liked ? D.pink : Colors.white}
+              color={Colors.white}
+              fill={liked ? Colors.white : 'none'}
+              strokeWidth={liked ? 2 : 2.4}
             />
           </View>
         </TouchableOpacity>
@@ -325,8 +328,6 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth, borderColor: D.line, ...cardShadow,
   },
   heartBtn: { width: 72, height: 72, borderRadius: R.pill, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
-  heartBtnLiked: { borderWidth: 2, borderColor: D.pink },
-  heartBtnLikedFill: { backgroundColor: '#FFFFFF' },
   talkNowBtn: {
     height: 54, minWidth: 104, paddingHorizontal: 26, borderRadius: R.pill, backgroundColor: D.surface,
     alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: D.pink100,
