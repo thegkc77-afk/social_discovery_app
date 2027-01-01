@@ -10,10 +10,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
  * One bar, one icon family, one active rule.
  *
  * Every tab uses the same lucide outline at the same size and stroke weight,
- * and every tab says "selected" the same way: the icon fills and both the icon
- * and the label turn pink. Before this, Matches filled, Chats only changed its
- * outline colour and Explore drew a filled circle with a white glyph, so three
- * tabs looked selected in three different ways and the Chats tab looked dead.
+ * and every tab says "selected" the same way: the glyph and the label turn
+ * pink, and nothing is filled. Filling these glyphs was the mistake: a filled
+ * Compass is a solid disc, because its needle is a stroke inside the circle, so
+ * the active Explore tab drew a blank pink dot. These icons are drawn as
+ * outlines, so the outline is what stays legible when the tab is active.
  */
 const ICON_SIZE = 22;
 const ICON_STROKE = 2;
@@ -57,7 +58,6 @@ export default function BottomNavBar() {
               size={ICON_SIZE}
               color={isActive ? Colors.pink : Colors.textMuted}
               strokeWidth={ICON_STROKE}
-              fill={isActive ? Colors.pink : 'none'}
             />
             <Text style={[styles.navText, isActive ? styles.activeNavText : styles.inactiveNavText]}>
               {item.name}
