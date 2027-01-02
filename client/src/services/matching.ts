@@ -5,6 +5,7 @@ import { getAccessToken } from '../utils/storage';
 import { fetchWithTimeout } from '../utils/http';
 import { fetchAvailableIntents } from './users';
 import { getLocationName, getLocationCoordinates, LocationValue } from '../utils/location';
+import { currentFix } from './live-location';
 import { User } from '../data/mockData';
 
 /** Shape of a user as the API returns it: location is an object, not a string. */
@@ -40,6 +41,14 @@ export const fetchDiscoverySnapshot = async (limit = 20, intent?: string, mood?:
   const query = new URLSearchParams({ limit: String(limit) });
   if (intent) query.set('intent', intent);
   if (mood) query.set('mood', mood);
+  // Where the phone is now, so the distance is not measured from a profile
+  // coordinate that may have been set in another city months ago. A missing fix
+  // is not a failure: the server falls back to the saved location.
+  const fix = await currentFix();
+  if (fix) {
+    query.set('lat', fix.latitude.toFixed(5));
+    query.set('lon', fix.longitude.toFixed(5));
+  }
   const res = await fetchWithTimeout(API_BASE_URL + '/users/discovery?' + query, {
     headers: { Authorization: 'Bearer ' + token },
   });
