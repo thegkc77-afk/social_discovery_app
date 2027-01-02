@@ -44,6 +44,8 @@ export default function EditProfileScreen() {
   const [gaming, setGaming] = useState<string[]>([]);
   const [prompts, setPrompts] = useState<ProfilePrompt[]>([]);
   const [locationName, setLocationName] = useState('');
+  // 'gps' means the phone supplies it; 'manual' means the person picked a city.
+  const [locationSource, setLocationSource] = useState<'gps' | 'manual' | ''>('');
   const [interestCatalog, setInterestCatalog] = useState<string[]>([]);
   const [intents, setIntents] = useState<string[]>([]);
   const [intentCatalog, setIntentCatalog] = useState<string[]>([]);
@@ -82,6 +84,8 @@ export default function EditProfileScreen() {
         setGaming(tags.gaming || []);
         setPrompts(savedPrompts || []);
         setLocationName(formatLocationName(profile.location, ''));
+        const source = (profile.location as { source?: string } | null | undefined)?.source;
+        setLocationSource(source === 'gps' || source === 'manual' ? source : '');
         setInterestCatalog(catalog.map((item) => item.name));
         setIntents(profile.intents || []);
         setIntentCatalog(intentsAvailable.map((item) => item.name));
@@ -129,6 +133,7 @@ export default function EditProfileScreen() {
       const [place] = await Location.reverseGeocodeAsync({ latitude, longitude });
       const label = [place?.city || place?.subregion || place?.region, place?.country].filter(Boolean).join(', ') || 'Current location';
       await saveUserLocation(label, latitude, longitude, 'gps');
+      setLocationSource('gps');
       setLocationName(label);
       setLocationOpen(false);
     } catch (e) {
@@ -150,6 +155,7 @@ export default function EditProfileScreen() {
       const first = results[0];
       if (!first) { setLocationError('That place could not be found. Try a nearby city name or a PIN code.'); return; }
       await saveUserLocation(first.name, first.latitude, first.longitude, 'manual');
+      setLocationSource('manual');
       setLocationName(first.name);
       setManualCity('');
       setLocationOpen(false);
@@ -314,7 +320,13 @@ export default function EditProfileScreen() {
             <SettingsRow
               icon={<MapPin size={18} color={D.pink} strokeWidth={2.2} />}
               title={locationName || 'Add your location'}
-              subtitle="Used for nearby discovery"
+              subtitle={
+                locationSource === 'manual'
+                  ? 'Set by you, used for nearby discovery'
+                  : locationSource === 'gps'
+                    ? 'From your phone, used for nearby discovery'
+                    : 'Used for nearby discovery'
+              }
               onPress={() => { setLocationError(''); setLocationOpen(true); }}
               isLast
             />
