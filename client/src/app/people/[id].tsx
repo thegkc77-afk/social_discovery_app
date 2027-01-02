@@ -158,7 +158,7 @@ export default function PersonProfileScreen() {
 
               <View style={styles.locationRow}>
                 <MapPin size={15} color={D.pink} />
-                <Text style={styles.locationText}>{profile.distance || 'Nearby'}</Text>
+                <Text style={styles.locationText}>{profile.distance ? `${profile.distance} away` : 'Location unavailable'}</Text>
               </View>
 
               {profile.likedYou && !profile.liked ? (
