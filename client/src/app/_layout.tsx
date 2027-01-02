@@ -7,12 +7,20 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { OnboardingProvider } from '../context/OnboardingContext';
 import { FONT_FILES } from '../components/ui/AppText';
 import OnboardingRouteGuard from '../components/OnboardingRouteGuard';
+import { refreshStoredLocation } from '../services/live-location';
 
 export default function RootLayout() {
   const [fontsLoaded] = useFonts(FONT_FILES);
   const router = useRouter();
   // Notification permission is asked for after sign-in, from the tabs layout,
   // never while the app is opening: see components/PushPermissionPrompt.
+
+  // A saved location is what other people's distances are measured against, so
+  // it is refreshed when the app opens rather than only when somebody remembers
+  // to edit their profile. Throttled and silent; see services/live-location.
+  useEffect(() => {
+    void refreshStoredLocation();
+  }, []);
 
   // A tapped push opens the screen it is about: a like opens that person's
   // profile, a match or a chat opens the conversation.
