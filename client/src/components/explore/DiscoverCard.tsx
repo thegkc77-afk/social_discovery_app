@@ -58,7 +58,9 @@ export default function DiscoverCard({ user, liked, liking, onOpen, onLike, onUn
 
   const displayPhoto = (user.profilePhotos && user.profilePhotos[0]) || user.avatar;
   const primaryVibe = user.vibes && user.vibes.length > 0 ? user.vibes[0] : 'General';
-  const distanceLabel = user.distance || 'Distance unavailable';
+  // A number only when there is one: the card used to fall back to a bare
+  // label, and "Distance unavailable" is the honest version of that.
+  const distanceLabel = user.distance ? `${user.distance} away` : 'Distance unavailable';
 
   const throwAway = useCallback(() => {
     if (passStarted.current) return;
