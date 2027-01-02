@@ -28,6 +28,7 @@ import { blockUser } from '../../services/chat';
 import ReportSheet from '../../components/ReportSheet';
 import DiscoverCard from '../../components/explore/DiscoverCard';
 import { useAppResumeRefresh } from '../../hooks/use-app-resume';
+import { refreshStoredLocation } from '../../services/live-location';
 
 const { width } = Dimensions.get('window');
 
@@ -62,6 +63,9 @@ export default function DiscoverScreen() {
   const loadFeed = useCallback(async () => {
     const requestId = ++discoveryRequest.current;
     setFeedError('');
+    // Keep the saved coordinate current so other people's distances are right
+    // even when this phone is not the one being measured. Fire and forget.
+    void refreshStoredLocation();
     try {
       const [result, cached, options] = await Promise.all([
         fetchDiscoverySnapshot(30, activeFilter || undefined, activeMood || undefined),
