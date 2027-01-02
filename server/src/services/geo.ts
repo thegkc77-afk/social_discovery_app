@@ -25,14 +25,18 @@ export function distanceKm(a: Coordinates, b: Coordinates): number {
 }
 
 /**
- * How far away someone is, rounded to the nearest kilometre: "3 km". The band
- * form ("Within 10 km") was too coarse to be useful, since a person 3 km away
- * read as 10. A whole kilometre is still coarse enough that it cannot be
- * combined with another reading to place someone, and anything under a
- * kilometre is only ever "Under 1 km".
+ * How far away someone is: "1.4 km" under ten kilometres, "45 km" above it, and
+ * "Under 1 km" below one. The band form ("Within 10 km") was too coarse to be
+ * useful - a person 3 km away read as 10 - and a whole kilometre above ten is
+ * still coarse enough that it cannot be combined with another reading to place
+ * someone.
  */
 export function privateDistanceLabel(distance: number): string {
   if (!Number.isFinite(distance) || distance < 0) return '';
   if (distance < 1) return 'Under 1 km';
+  if (distance < 10) {
+    const tenths = Math.round(distance * 10) / 10;
+    return `${Number.isInteger(tenths) ? tenths.toFixed(0) : tenths.toFixed(1)} km`;
+  }
   return `${Math.round(distance)} km`;
 }
