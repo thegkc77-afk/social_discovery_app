@@ -3,7 +3,7 @@ import { db } from '../db/store.js';
 import { authMiddleware, AuthenticatedRequest } from '../middleware/auth.js';
 import { normalizeIntent } from '../services/intents.js';
 import { getAge, isAdult } from '../services/eligibility.js';
-import { DEFAULT_RADIUS, distanceKm, freshCoordinates, privateDistanceLabel } from '../services/geo.js';
+import { DEFAULT_RADIUS, distanceKm, freshCoordinates, parseCoordinates, privateDistanceLabel, type Coordinates } from '../services/geo.js';
 import { WindowCounter } from '../lib/rateLimit.js';
 
 const router = Router();
@@ -94,11 +94,21 @@ router.get('/search', authMiddleware, async (req: AuthenticatedRequest, res: Res
   });
 });
 
+/** Optional `lat`/`lon` on the query: the phone's current fix, if it sent one. */
+function liveOrigin(query: Record<string, unknown>): Coordinates | null {
+  if (typeof query.lat !== 'string' || typeof query.lon !== 'string') return null;
+  return parseCoordinates(Number(query.lat), Number(query.lon));
+}
+
 router.get('/discovery', authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
   const viewer = req.user;
   if (!viewer) return res.status(401).json({ success: false });
   if (!isAdult(viewer.dateOfBirth)) return res.status(403).json({ success: false, message: 'Complete your eligible profile first.' });
-  const origin = freshCoordinates(viewer.location);
+  // The phone's own fix wins over the saved profile coordinate: the saved one
+  // may have been set months ago in a different city, which is how a distance
+  // ends up describing a place the person left. The profile coordinate stays as
+  // the fallback for a request that carries no fix.
+  const origin = liveOrigin(req.query as Record<string, unknown>) ?? freshCoordinates(viewer.location);
   if (!origin) return res.json({ success: true, data: [], locationRequired: true });
 
   const intent = normalizeIntent(req.query.intent);
