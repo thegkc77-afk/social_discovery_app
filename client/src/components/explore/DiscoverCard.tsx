@@ -196,8 +196,14 @@ export default function DiscoverCard({ user, liked, liking, onOpen, onLike, onUn
             style={styles.cardInfoOverlay}
           >
             <View style={styles.nameRow}>
-              <Text style={styles.userName} numberOfLines={1}>{user.name}</Text>
-              {user.age > 0 && <Text style={styles.userAge}>, {user.age}</Text>}
+              {/* Name and age in one Text, the way the person profile does it.
+                  Two sibling Texts read the same on paper, but this is the one
+                  place the two screens must not drift apart: "Sunny , 24" was
+                  the reported defect. */}
+              <Text style={styles.userName} numberOfLines={1}>
+                {user.name}
+                {user.age > 0 ? <Text style={styles.userAge}>, {user.age}</Text> : null}
+              </Text>
               {user.verificationStatus === 'verified' && (
                 <Text style={styles.verifiedTick}>  ✓</Text>
               )}
